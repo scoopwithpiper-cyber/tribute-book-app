@@ -1,91 +1,67 @@
-# Storybook Vault / Keepsake Gifts - Product Requirements Document
+# Storybook Personalization Platform - PRD
 
 ## Original Problem Statement
-Fix and complete the full personalization flow for Storybook Vault so that template setup, Polar payment, personalization session, form rendering, storybook generation, and email delivery all work reliably without blank states or race-condition failures.
+Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for better React integration and performance. Also fix the line-height bug where text line height in the editor doesn't match the final generated PDF output.
 
-## Brand
-- **Customer-facing brand**: Keepsake Gifts
-- **Support email**: orchidsplanner@gmail.com
-- **Sender name**: Keepsake Gifts <orders@keepsakegifts.store>
+## Architecture
+- **Frontend**: React with react-konva for canvas editing
+- **Backend**: FastAPI (Python) with PyMuPDF for PDF generation
+- **Database**: MongoDB
 
-## Architecture Overview
-- **Backend**: FastAPI (Python) with MongoDB
-- **Frontend**: React.js with Tailwind CSS
-- **Email**: Resend API (single personalization email only)
-- **Payment**: Polar (webhook integration)
-- **PDF Processing**: PyMuPDF (fitz)
-- **Flipbook**: Self-hosted via /view/{slug}
+## User Personas
+1. **Admin/Creator**: Creates and manages storybook templates, defines personalization fields, positions text blocks on spreads
+2. **Buyer/Customer**: Personalizes storybooks by filling in personalization forms
+3. **Viewer**: Views the final generated personalized storybook
 
----
+## Core Requirements
+1. Visual spread editor for positioning text blocks on PDF pages
+2. Personalization system with dynamic field definitions
+3. PDF generation with text overlay matching editor preview
+4. Flipbook viewer for customers
 
-## What's Been Implemented (Jan 2026)
+## What's Been Implemented
 
-### Major Updates (Latest)
+### January 2026 - Konva.js Migration & Line Height Fix
 
-#### Email Flow Simplification
-- [x] Only ONE email sent after purchase: personalization link email
-- [x] Removed automatic delivery email (link shown on success page instead)
-- [x] All emails use "Keepsake Gifts" branding
-- [x] Support email (orchidsplanner@gmail.com) included in all customer communications
+**Konva.js Migration (SpreadBlockEditor.js)**
+- Replaced Fabric.js canvas with react-konva Stage/Layer components
+- Implemented TextBlock component with Konva Text for draggable/resizable text
+- Added Transformer component for resize handles and rotation
+- Maintained all existing functionality: add block, delete, select, save, preview
+- Preserved backward compatibility with existing block data structure
 
-#### Personalization Success Page
-- [x] Shows "Your storybook is ready!" banner
-- [x] "View Your Storybook" button with final URL
-- [x] Password display box with copy button (if password was set)
-- [x] "Save this password to open your storybook later." help text
-- [x] "Your personalization details" section showing submitted values
-- [x] Support email contact link
+**Line Height Bug Fix (personalization_processor.py)**
+- Fixed line height calculation mismatch between editor and PDF output
+- Editor (Konva/CSS): lineHeight is a multiplier of FONT SIZE
+- PyMuPDF (fitz): lineheight is a multiplier of font's natural height (ascender - descender)
+- Applied conversion formula: fitz_lineheight = editor_lineHeight / 1.2
 
-#### Password Viewer Page
-- [x] Shows only storybook title (removed "Personalized for" subtitle)
-- [x] Fallback to "Your Storybook" if title is empty
-- [x] Clean "This storybook is password protected" label
+**Files Modified:**
+- `/app/frontend/src/pages/SpreadBlockEditor.js` - Full rewrite using react-konva
+- `/app/backend/automation/personalization_processor.py` - Line height conversion fix
 
-### Backend Improvements
-- [x] System password field (view_password) auto-injection
-- [x] Session status polling endpoint
-- [x] Delivery email skipped by default
-- [x] Idempotent session creation on webhook retries
-- [x] Handle None customer_name gracefully
+**Dependencies Added:**
+- konva@10.2.3
+- react-konva@19.2.3
+- use-image@1.1.4
 
-### Frontend Improvements
-- [x] PersonalizationForm.js with enhanced success state
-- [x] CustomerViewer.js with simplified password gate
-- [x] All pages use Keepsake Gifts branding
+## Prioritized Backlog
 
----
+### P0 (Critical)
+- [x] Konva.js canvas migration
+- [x] Line height bug fix in PDF output
 
-## Email Templates
+### P1 (High Priority)
+- [ ] Image block support in Konva editor
+- [ ] Undo/redo functionality
+- [ ] Multi-block selection
 
-### Personalization Link Email (Only Email Sent)
-- **Subject**: "Complete your storybook personalization"
-- **Sender**: Keepsake Gifts <orders@keepsakegifts.store>
-- **Content**:
-  - "Hi there, Thank you for your order..."
-  - "Personalize My Storybook" button
-  - Warning about one-time submission
-  - Support contact: orchidsplanner@gmail.com
-
-### Delivery Email (Disabled)
-- Not sent automatically
-- Link shown on success page instead
-- Admin can manually resend if needed
-
----
+### P2 (Medium Priority)
+- [ ] Text effects (shadow, stroke)
+- [ ] Snap-to-grid/guides
+- [ ] Template versioning
 
 ## Next Tasks
-1. Add child name field to templates for better storybook titles
-2. Test full payment flow with real Polar checkout
-3. Monitor email delivery rates
-
----
-
-## API Reference
-
-### Personalization
-- `POST /api/webhooks/polar` - Real Polar webhook
-- `POST /api/automation/simulate-polar-webhook` - Test webhook
-- `GET /api/personalization/by-checkout?checkout_id=xxx`
-- `GET /api/personalization/session/{token}`
-- `GET /api/personalization/session/{token}/status`
-- `POST /api/personalization/session/{token}/submit`
+1. Test full personalization flow with the new editor
+2. Verify line height consistency across different fonts
+3. Add more text styling options (underline, strikethrough)
