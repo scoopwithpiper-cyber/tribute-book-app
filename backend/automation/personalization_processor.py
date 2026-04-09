@@ -315,23 +315,40 @@ class PersonalizationProcessor:
         """Render an image block onto the PDF page."""
         # Get the field key from allowed_fields or text_template
         allowed_fields = block.get("allowed_fields", [])
-        field_key = allowed_fields[0] if allowed_fields else None
+        field_key = None
         
+        # First try allowed_fields array
+        if allowed_fields and len(allowed_fields) > 0:
+            field_key = allowed_fields[0]
+            logger.info(f"Image block using field_key from allowed_fields: '{field_key}'")
+        
+        # Then try to extract from text_template like [photo] or [image]
         if not field_key:
-            # Try to extract from text_template like [photo]
             text_template = block.get("text_template", "")
             match = re.search(r'\[(\w+)\]', text_template)
             if match:
                 field_key = match.group(1)
+                logger.info(f"Image block using field_key from text_template: '{field_key}'")
         
         if not field_key:
-            logger.warning(f"Image block {block.get('block_id')} has no field key — skipping")
+            logger.warning(f"Image block {block.get('block_id')} has no field key — skipping. Block data: {block}")
             return
         
         # Get the image data from personalization
+        # Log all available keys to help debug
+        logger.info(f"Looking for field '{field_key}' in personalization_data keys: {list(personalization_data.keys())}")
+        
         image_data = personalization_data.get(field_key)
         if not image_data:
-            logger.warning(f"No image data for field '{field_key}' — skipping")
+            # Try case-insensitive match
+            for key in personalization_data.keys():
+                if key.lower() == field_key.lower():
+                    image_data = personalization_data[key]
+                    logger.info(f"Found image data with case-insensitive match: '{key}'")
+                    break
+        
+        if not image_data:
+            logger.warning(f"No image data for field '{field_key}' — available fields: {list(personalization_data.keys())}")
             return
         
         logger.info(f"Processing image block for field '{field_key}': {image_data}")
@@ -350,15 +367,31 @@ class PersonalizationProcessor:
             image_path = image_data.get("filePath") or image_data.get("file_path")
             
             if image_path and os.path.exists(image_path):
-                pass  # Use direct path
+                logger.info(f"Using direct image path: {image_path}")
             else:
                 # Try to resolve from URL or filename
                 url = image_data.get("url", "")
                 filename = image_data.get("filename", "")
                 
-                # Parse URL to get session token and filename
-                # URL format: /api/uploads/sessions/{token}/{filename}
-                if url.startswith("/api/uploads/sessions/"):
+                logger.info(f"Resolving image from URL: {url}, filename: {filename}")
+                
+                # Handle /api/personalization/uploads/{session_token}/{filename} format
+                # These are actually stored in /uploads/sessions/{session_token}/{filename}
+                if url.startswith("/api/personalization/uploads/"):
+                    parts = url.replace("/api/personalization/uploads/", "").split("/")
+                    if len(parts) >= 2:
+                        session_token = parts[0]
+                        file_name = parts[1]
+                        # The actual storage path is /uploads/sessions/{token}/{filename}
+                        potential_path = session_uploads_dir / session_token / file_name
+                        if potential_path.exists():
+                            image_path = str(potential_path)
+                            logger.info(f"Found image at session path: {image_path}")
+                        else:
+                            logger.warning(f"Image not found at expected path: {potential_path}")
+                
+                # Handle /api/uploads/sessions/{token}/{filename} format
+                if (not image_path or not os.path.exists(str(image_path))) and url.startswith("/api/uploads/sessions/"):
                     parts = url.replace("/api/uploads/sessions/", "").split("/")
                     if len(parts) >= 2:
                         session_token = parts[0]
@@ -368,12 +401,24 @@ class PersonalizationProcessor:
                             image_path = str(potential_path)
                             logger.info(f"Found image at session path: {image_path}")
                 
-                # Try direct uploads folder
+                # Try direct uploads folder with filename
                 if not image_path or not os.path.exists(str(image_path)):
                     if filename:
-                        potential_path = uploads_dir / filename
-                        if potential_path.exists():
-                            image_path = str(potential_path)
+                        # Try sessions subfolder first
+                        for session_dir in session_uploads_dir.iterdir() if session_uploads_dir.exists() else []:
+                            if session_dir.is_dir():
+                                potential_path = session_dir / filename
+                                if potential_path.exists():
+                                    image_path = str(potential_path)
+                                    logger.info(f"Found image by filename in session: {image_path}")
+                                    break
+                        
+                        # Then try direct uploads folder
+                        if not image_path or not os.path.exists(str(image_path)):
+                            potential_path = uploads_dir / filename
+                            if potential_path.exists():
+                                image_path = str(potential_path)
+                                logger.info(f"Found image in uploads dir: {image_path}")
                     elif url.startswith("/api/uploads/"):
                         filename = url.split("/")[-1]
                         potential_path = uploads_dir / filename
@@ -523,6 +568,7 @@ class PersonalizationProcessor:
     ) -> None:
         """
         Insert text with custom letter spacing using character-by-character placement.
+        Includes word wrapping to fit within the rect width.
         Falls back to regular insert_textbox if spacing causes issues.
         """
         try:
@@ -533,11 +579,73 @@ class PersonalizationProcessor:
                 fontname = self._get_fitz_fontname(font_family, block)
                 font = fitz.Font(fontname)
 
-            # Split text into lines
-            lines = text.split('\n')
-            
-            # Calculate line spacing
+            # Calculate available width and line spacing
+            available_width = rect.width
             line_spacing = font_size * line_height
+            
+            # Helper function to calculate text width with letter spacing
+            def calc_text_width(txt):
+                width = 0
+                for i, char in enumerate(txt):
+                    width += font.text_length(char, fontsize=font_size)
+                    if i < len(txt) - 1:
+                        width += letter_spacing
+                return width
+            
+            # Word wrap the text
+            def wrap_text(input_text):
+                wrapped_lines = []
+                # First split by explicit newlines
+                paragraphs = input_text.split('\n')
+                
+                for paragraph in paragraphs:
+                    if not paragraph.strip():
+                        wrapped_lines.append('')
+                        continue
+                    
+                    words = paragraph.split(' ')
+                    current_line = ''
+                    
+                    for word in words:
+                        if not current_line:
+                            # First word on line
+                            test_line = word
+                        else:
+                            # Add space and word
+                            test_line = current_line + ' ' + word
+                        
+                        test_width = calc_text_width(test_line)
+                        
+                        if test_width <= available_width:
+                            current_line = test_line
+                        else:
+                            # Line would be too long, wrap
+                            if current_line:
+                                wrapped_lines.append(current_line)
+                            current_line = word
+                            
+                            # Check if single word is too long (hyphenate it)
+                            if calc_text_width(word) > available_width:
+                                # Word is too long, we need to break it
+                                chars = list(word)
+                                partial = ''
+                                for char in chars:
+                                    test_partial = partial + char
+                                    if calc_text_width(test_partial) <= available_width:
+                                        partial = test_partial
+                                    else:
+                                        if partial:
+                                            wrapped_lines.append(partial)
+                                        partial = char
+                                current_line = partial
+                    
+                    if current_line:
+                        wrapped_lines.append(current_line)
+                
+                return wrapped_lines
+            
+            # Wrap the text
+            lines = wrap_text(text)
             
             # Current y position
             y_pos = rect.y0 + font_size  # Start from top with baseline offset
@@ -547,15 +655,12 @@ class PersonalizationProcessor:
                     y_pos += line_spacing
                     continue
                 
+                # Stop if we exceed rect height
+                if y_pos > rect.y1:
+                    break
+                
                 # Calculate total width with letter spacing
-                char_widths = []
-                total_width = 0
-                for i, char in enumerate(line):
-                    char_width = font.text_length(char, fontsize=font_size)
-                    char_widths.append(char_width)
-                    total_width += char_width
-                    if i < len(line) - 1:  # Add spacing between chars, not after last
-                        total_width += letter_spacing
+                total_width = calc_text_width(line)
                 
                 # Calculate starting x based on alignment
                 if align == fitz.TEXT_ALIGN_CENTER:
@@ -582,16 +687,13 @@ class PersonalizationProcessor:
                         font=font,
                         fontsize=font_size
                     )
-                    current_x += char_widths[i] + letter_spacing
+                    char_width = font.text_length(char, fontsize=font_size)
+                    current_x += char_width + letter_spacing
                 
                 # Write to page
                 tw.write_text(page, color=color)
                 
                 y_pos += line_spacing
-                
-                # Stop if we exceed rect height
-                if y_pos > rect.y1:
-                    break
                     
         except Exception as e:
             logger.warning(f"Letter spacing insertion failed: {e} — falling back to standard textbox")
