@@ -54,7 +54,24 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 - Resolves image paths from personalization data (filePath, url, uploads)
 - Handles session upload directory structure (/uploads/sessions/{token}/)
 
-### January 2026 - Editor Enhancements
+### January 2026 - Text Wrapping & Image Rendering Fixes
+
+**Text Wrapping with Letter Spacing**
+- Fixed `_insert_text_with_letter_spacing()` to include proper word wrapping
+- Text now wraps to fit within rect.width while maintaining letter spacing
+- Handles long words by breaking them at character level if necessary
+- Supports explicit newlines (\n) within text
+
+**Image Path Resolution Fix**
+- Updated to handle `/api/personalization/uploads/{token}/{filename}` URL format
+- Maps to actual storage path `/uploads/sessions/{token}/{filename}`
+- Added comprehensive logging for debugging image path resolution
+- Case-insensitive field key matching as fallback
+
+**Image Field Key Extraction**
+- Improved logging to show which field key is being used
+- Checks `allowed_fields` array first, then `text_template`
+- Logs available personalization_data keys when field is not found
 
 **Editable Position/Dimension Controls**
 - Added editable X, Y position fields in text block config panel
