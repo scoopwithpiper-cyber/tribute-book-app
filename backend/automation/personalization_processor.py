@@ -216,6 +216,11 @@ class PersonalizationProcessor:
           - spread images were generated at zoom=1.5, capped at max_width
           - block x/y/width/height/font_size are in those image-pixel units
           - we convert to PDF points via  pdf_pt = image_px * (page_pts / img_px)
+        
+        Handles:
+          - Text blocks with letter spacing support
+          - Image blocks with actual image rendering
+          - Proper textarea/multiline content
         """
         if not spread_blocks:
             shutil.copy2(source_pdf_path, output_path)
@@ -242,21 +247,13 @@ class PersonalizationProcessor:
         doc = fitz.open(source_pdf_path)
         try:
             for block in spread_blocks:
-                if block.get("type") != "text":
-                    continue
-
+                block_type = block.get("type", "text")
                 page_num = int(block.get("spread_id", 0))
+                
                 if page_num >= len(doc):
                     logger.warning(
                         f"Block spread_id={page_num} exceeds PDF page count {len(doc)} — skipping"
                     )
-                    continue
-
-                # Resolve placeholder text
-                text = self._apply_placeholders(
-                    block.get("text_template", ""), personalization_data
-                )
-                if not text.strip():
                     continue
 
                 page = doc[page_num]
@@ -281,79 +278,24 @@ class PersonalizationProcessor:
                 bx = float(block.get("x", 0)) * sx
                 by = float(block.get("y", 0)) * sy
                 bw = max(float(block.get("width", 200)) * sx, 20.0)
-                bh_raw = max(float(block.get("height", 50)) * sy, 15.0)
+                bh = max(float(block.get("height", 50)) * sy, 15.0)
 
-                # Font size in PDF points
-                font_size_pdf = max(6.0, float(block.get("font_size", 24)) * sx)
-
-                # Line height conversion:
-                # Editor (Konva/CSS): lineHeight is a multiplier of FONT SIZE
-                # PyMuPDF (fitz): lineheight is a multiplier of FONT'S NATURAL HEIGHT (ascender - descender)
-                # For most fonts, natural height ratio ≈ 1.2 of font size
-                # So to match editor appearance: fitz_lineheight = editor_lineHeight / 1.2
-                editor_line_height = float(block.get("line_height", 1.2))
-                editor_line_height = max(0.5, min(editor_line_height, 4.0))
-                # Convert to fitz lineheight (accounting for font metrics difference)
-                FONT_NATURAL_HEIGHT_RATIO = 1.2  # Most fonts have ascender-descender ≈ 1.2 * fontSize
-                line_height = editor_line_height / FONT_NATURAL_HEIGHT_RATIO
-
-                # Ensure rect height fits at least one line (generous padding so short blocks don't clip)
-                min_single_line_h = font_size_pdf * line_height * 1.5
-                bh = max(bh_raw, min_single_line_h)
-                rect = fitz.Rect(bx, by, bx + bw, by + bh)
-
-                # Color
-                color = self._hex_to_rgb(block.get("color", "#000000"))
-
-                # Alignment
-                align_map = {
-                    "left": fitz.TEXT_ALIGN_LEFT,
-                    "center": fitz.TEXT_ALIGN_CENTER,
-                    "right": fitz.TEXT_ALIGN_RIGHT,
-                }
-                align = align_map.get(block.get("alignment", "left"), fitz.TEXT_ALIGN_LEFT)
-
-                # Resolve font file
-                font_file = None
-                font_id = block.get("font_id")
-                font_family = block.get("font_family", "Helvetica")
-
-                if font_id and font_id in font_id_lookup:
-                    candidate = font_id_lookup[font_id]
-                    if Path(candidate).exists():
-                        font_file = candidate
-                elif font_family.lower() in font_name_lookup:
-                    candidate = font_name_lookup[font_family.lower()]
-                    if Path(candidate).exists():
-                        font_file = candidate
-
-                # Insert text box
-                insert_kwargs = dict(
-                    fontsize=font_size_pdf,
-                    color=color,
-                    align=align,
-                    lineheight=line_height,
-                )
-                if font_file:
-                    insert_kwargs.update(fontfile=font_file, fontname="custom")
-                else:
-                    insert_kwargs["fontname"] = self._get_fitz_fontname(font_family, block)
-
-                try:
-                    page.insert_textbox(rect, text, **insert_kwargs)
-                except Exception as e:
-                    logger.warning(
-                        f"insert_textbox failed for block {block.get('block_id')} "
-                        f"(font={font_family}): {e} — retrying with Helvetica"
+                # Handle IMAGE blocks
+                if block_type == "image":
+                    await self._render_image_block(
+                        page, block, personalization_data,
+                        bx, by, bw, bh
                     )
-                    page.insert_textbox(
-                        rect, text,
-                        fontname=self._get_fitz_fontname("Helvetica", block),
-                        fontsize=font_size_pdf,
-                        color=color,
-                        align=align,
-                        lineheight=line_height,
+                    continue
+
+                # Handle TEXT blocks
+                if block_type == "text":
+                    await self._render_text_block(
+                        page, block, personalization_data,
+                        bx, by, bw, bh, sx,
+                        font_id_lookup, font_name_lookup
                     )
+                    continue
 
             doc.save(output_path, incremental=False, garbage=4, deflate=True)
             logger.info(
@@ -362,6 +304,270 @@ class PersonalizationProcessor:
 
         finally:
             doc.close()
+
+    async def _render_image_block(
+        self,
+        page,
+        block: Dict,
+        personalization_data: Dict,
+        bx: float, by: float, bw: float, bh: float
+    ) -> None:
+        """Render an image block onto the PDF page."""
+        # Get the field key from allowed_fields or text_template
+        allowed_fields = block.get("allowed_fields", [])
+        field_key = allowed_fields[0] if allowed_fields else None
+        
+        if not field_key:
+            # Try to extract from text_template like [photo]
+            text_template = block.get("text_template", "")
+            match = re.search(r'\[(\w+)\]', text_template)
+            if match:
+                field_key = match.group(1)
+        
+        if not field_key:
+            logger.warning(f"Image block {block.get('block_id')} has no field key — skipping")
+            return
+        
+        # Get the image data from personalization
+        image_data = personalization_data.get(field_key)
+        if not image_data:
+            logger.warning(f"No image data for field '{field_key}' — skipping")
+            return
+        
+        # Handle different image data formats
+        image_path = None
+        if isinstance(image_data, dict):
+            # Could be {"url": "...", "filePath": "...", "display_name": "..."}
+            image_path = image_data.get("filePath") or image_data.get("file_path")
+            if not image_path:
+                # Try to resolve from URL
+                url = image_data.get("url", "")
+                if url.startswith("/api/uploads/"):
+                    # Extract filename and find in uploads directory
+                    filename = url.split("/")[-1]
+                    potential_path = self.personalized_dir.parent / "uploads" / filename
+                    if potential_path.exists():
+                        image_path = str(potential_path)
+        elif isinstance(image_data, str):
+            # Direct path or URL
+            if os.path.exists(image_data):
+                image_path = image_data
+            elif image_data.startswith("/api/uploads/"):
+                filename = image_data.split("/")[-1]
+                potential_path = self.personalized_dir.parent / "uploads" / filename
+                if potential_path.exists():
+                    image_path = str(potential_path)
+        
+        if not image_path or not os.path.exists(image_path):
+            logger.warning(f"Image file not found for field '{field_key}': {image_path}")
+            return
+        
+        try:
+            rect = fitz.Rect(bx, by, bx + bw, by + bh)
+            page.insert_image(rect, filename=image_path)
+            logger.info(f"Inserted image for field '{field_key}' at {rect}")
+        except Exception as e:
+            logger.error(f"Failed to insert image for field '{field_key}': {e}")
+
+    async def _render_text_block(
+        self,
+        page,
+        block: Dict,
+        personalization_data: Dict,
+        bx: float, by: float, bw: float, bh_raw: float, sx: float,
+        font_id_lookup: Dict[str, str],
+        font_name_lookup: Dict[str, str]
+    ) -> None:
+        """Render a text block onto the PDF page."""
+        # Resolve placeholder text
+        text = self._apply_placeholders(
+            block.get("text_template", ""), personalization_data
+        )
+        if not text.strip():
+            return
+
+        # Font size in PDF points
+        font_size_pdf = max(6.0, float(block.get("font_size", 24)) * sx)
+
+        # Line height conversion:
+        # Editor (Konva/CSS): lineHeight is a multiplier of FONT SIZE
+        # PyMuPDF (fitz): lineheight is a multiplier of FONT'S NATURAL HEIGHT
+        editor_line_height = float(block.get("line_height", 1.2))
+        editor_line_height = max(0.5, min(editor_line_height, 4.0))
+        FONT_NATURAL_HEIGHT_RATIO = 1.2
+        line_height = editor_line_height / FONT_NATURAL_HEIGHT_RATIO
+
+        # Letter spacing: editor uses ‰ of font size (per 1000)
+        # We need to convert this to absolute spacing per character
+        letter_spacing_permille = float(block.get("letter_spacing", 0))
+        letter_spacing_pts = (letter_spacing_permille / 1000.0) * font_size_pdf
+
+        # Ensure rect height fits content
+        min_single_line_h = font_size_pdf * line_height * 1.5
+        bh = max(bh_raw, min_single_line_h)
+        rect = fitz.Rect(bx, by, bx + bw, by + bh)
+
+        # Color
+        color = self._hex_to_rgb(block.get("color", "#000000"))
+
+        # Alignment
+        align_map = {
+            "left": fitz.TEXT_ALIGN_LEFT,
+            "center": fitz.TEXT_ALIGN_CENTER,
+            "right": fitz.TEXT_ALIGN_RIGHT,
+        }
+        align = align_map.get(block.get("alignment", "left"), fitz.TEXT_ALIGN_LEFT)
+
+        # Resolve font
+        font_file = None
+        font_id = block.get("font_id")
+        font_family = block.get("font_family", "Helvetica")
+
+        if font_id and font_id in font_id_lookup:
+            candidate = font_id_lookup[font_id]
+            if Path(candidate).exists():
+                font_file = candidate
+        elif font_family.lower() in font_name_lookup:
+            candidate = font_name_lookup[font_family.lower()]
+            if Path(candidate).exists():
+                font_file = candidate
+
+        # Use TextWriter for letter spacing support, fallback to insert_textbox
+        if letter_spacing_pts != 0:
+            self._insert_text_with_letter_spacing(
+                page, rect, text, font_size_pdf, color, align,
+                line_height, letter_spacing_pts, font_file, font_family, block
+            )
+        else:
+            # Standard insert_textbox for zero letter spacing
+            insert_kwargs = dict(
+                fontsize=font_size_pdf,
+                color=color,
+                align=align,
+                lineheight=line_height,
+            )
+            if font_file:
+                insert_kwargs.update(fontfile=font_file, fontname="custom")
+            else:
+                insert_kwargs["fontname"] = self._get_fitz_fontname(font_family, block)
+
+            try:
+                page.insert_textbox(rect, text, **insert_kwargs)
+            except Exception as e:
+                logger.warning(
+                    f"insert_textbox failed for block {block.get('block_id')} "
+                    f"(font={font_family}): {e} — retrying with Helvetica"
+                )
+                page.insert_textbox(
+                    rect, text,
+                    fontname=self._get_fitz_fontname("Helvetica", block),
+                    fontsize=font_size_pdf,
+                    color=color,
+                    align=align,
+                    lineheight=line_height,
+                )
+
+    def _insert_text_with_letter_spacing(
+        self,
+        page,
+        rect: fitz.Rect,
+        text: str,
+        font_size: float,
+        color: tuple,
+        align: int,
+        line_height: float,
+        letter_spacing: float,
+        font_file: Optional[str],
+        font_family: str,
+        block: Dict
+    ) -> None:
+        """
+        Insert text with custom letter spacing using character-by-character placement.
+        Falls back to regular insert_textbox if spacing causes issues.
+        """
+        try:
+            # Create a font object
+            if font_file and Path(font_file).exists():
+                font = fitz.Font(fontfile=font_file)
+            else:
+                fontname = self._get_fitz_fontname(font_family, block)
+                font = fitz.Font(fontname)
+
+            # Split text into lines
+            lines = text.split('\n')
+            
+            # Calculate line spacing
+            line_spacing = font_size * line_height
+            
+            # Current y position
+            y_pos = rect.y0 + font_size  # Start from top with baseline offset
+            
+            for line in lines:
+                if not line.strip():
+                    y_pos += line_spacing
+                    continue
+                
+                # Calculate total width with letter spacing
+                char_widths = []
+                total_width = 0
+                for i, char in enumerate(line):
+                    char_width = font.text_length(char, fontsize=font_size)
+                    char_widths.append(char_width)
+                    total_width += char_width
+                    if i < len(line) - 1:  # Add spacing between chars, not after last
+                        total_width += letter_spacing
+                
+                # Calculate starting x based on alignment
+                if align == fitz.TEXT_ALIGN_CENTER:
+                    x_pos = rect.x0 + (rect.width - total_width) / 2
+                elif align == fitz.TEXT_ALIGN_RIGHT:
+                    x_pos = rect.x1 - total_width
+                else:  # LEFT
+                    x_pos = rect.x0
+                
+                # Ensure x_pos doesn't go before rect
+                x_pos = max(x_pos, rect.x0)
+                
+                # Insert each character
+                tw = fitz.TextWriter(page.rect)
+                current_x = x_pos
+                
+                for i, char in enumerate(line):
+                    if current_x >= rect.x1:
+                        break  # Stop if we exceed the rect width
+                    
+                    tw.append(
+                        (current_x, y_pos),
+                        char,
+                        font=font,
+                        fontsize=font_size
+                    )
+                    current_x += char_widths[i] + letter_spacing
+                
+                # Write to page
+                tw.write_text(page, color=color)
+                
+                y_pos += line_spacing
+                
+                # Stop if we exceed rect height
+                if y_pos > rect.y1:
+                    break
+                    
+        except Exception as e:
+            logger.warning(f"Letter spacing insertion failed: {e} — falling back to standard textbox")
+            # Fallback to standard insert_textbox without letter spacing
+            insert_kwargs = dict(
+                fontsize=font_size,
+                color=color,
+                align=align,
+                lineheight=line_height,
+            )
+            if font_file:
+                insert_kwargs.update(fontfile=font_file, fontname="custom")
+            else:
+                insert_kwargs["fontname"] = self._get_fitz_fontname(font_family, block)
+            
+            page.insert_textbox(rect, text, **insert_kwargs)
 
     # ------------------------------------------------------------------
     # Font Helpers
@@ -392,7 +598,14 @@ class PersonalizationProcessor:
         return ("hebi" if bold and italic else "hebo" if bold else "heit" if italic else "helv")
     
     def _apply_placeholders(self, text_template: str, personalization_data: Dict) -> str:
-        """Replace [field_key] placeholders with actual values"""
+        """
+        Replace [field_key] placeholders with actual values.
+        
+        Handles:
+        - Simple string values (text, textarea content)
+        - Dict values with 'value' or 'text' keys (textarea structures)
+        - Image fields are NOT replaced here (handled by _render_image_block)
+        """
         result = text_template
         
         placeholders = re.findall(r'\[(\w+)\]', text_template)
@@ -400,11 +613,28 @@ class PersonalizationProcessor:
         for placeholder in placeholders:
             value = personalization_data.get(placeholder, "")
             
-            # Handle image fields
             if isinstance(value, dict):
-                value = value.get("display_name", "")
+                # Could be textarea data: {"value": "...", "type": "textarea"}
+                # Or image data: {"url": "...", "filePath": "...", "display_name": "..."}
+                if "value" in value:
+                    # Textarea or structured text field
+                    value = value.get("value", "")
+                elif "text" in value:
+                    # Alternative textarea format
+                    value = value.get("text", "")
+                elif "url" in value or "filePath" in value:
+                    # Image field - don't replace in text, will be handled by image block
+                    # Return empty string to avoid showing image metadata as text
+                    value = ""
+                else:
+                    # Unknown dict format, try to get a reasonable string
+                    value = value.get("display_name", "") or value.get("name", "") or ""
+            elif value is None:
+                value = ""
             
-            result = result.replace(f"[{placeholder}]", str(value))
+            # Convert to string and preserve newlines for multiline content
+            value_str = str(value)
+            result = result.replace(f"[{placeholder}]", value_str)
         
         return result
     
