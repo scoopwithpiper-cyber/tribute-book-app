@@ -46,7 +46,7 @@ function TextBlock({ block, scale, isSelected, onSelect, onChange, isPreview, ap
         });
       }
     }
-  }, [displayText, block.font_size, block.line_height, block.letter_spacing, block.width, scale]);
+  }, [displayText, block, isPreview, onChange, block.font_size, block.line_height, block.letter_spacing, block.width, scale]);
 
   useEffect(() => {
     if (isSelected && transformerRef.current && shapeRef.current) {
