@@ -12,6 +12,8 @@ import os
 import re
 import tempfile
 import shutil
+from urllib.parse import urljoin
+from urllib.request import urlopen
 
 import fitz  # PyMuPDF
 
@@ -445,12 +447,32 @@ class PersonalizationProcessor:
         
         if not image_path or not os.path.exists(str(image_path)):
             logger.warning(f"Image file not found for field '{field_key}': {image_path}, data: {image_data}")
-            return
+            image_path = None
         
         try:
             rect = fitz.Rect(bx, by, bx + bw, by + bh)
-            page.insert_image(rect, filename=str(image_path))
-            logger.info(f"Inserted image for field '{field_key}' at {rect} from {image_path}")
+            if image_path:
+                page.insert_image(rect, filename=str(image_path))
+                logger.info(f"Inserted image for field '{field_key}' at {rect} from {image_path}")
+                return
+
+            # Fallback: if filesystem path cannot be resolved, try fetching image bytes from URL.
+            image_url = ""
+            if isinstance(image_data, dict):
+                image_url = image_data.get("url", "") or image_data.get("image_url", "")
+            elif isinstance(image_data, str) and image_data.startswith(("http://", "https://", "/")):
+                image_url = image_data
+
+            if image_url:
+                app_base_url = os.getenv("APP_BASE_URL", "http://localhost:3000").rstrip("/")
+                fetch_url = image_url if image_url.startswith(("http://", "https://")) else urljoin(f"{app_base_url}/", image_url.lstrip("/"))
+                with urlopen(fetch_url, timeout=15) as resp:
+                    image_bytes = resp.read()
+                page.insert_image(rect, stream=image_bytes)
+                logger.info(f"Inserted image for field '{field_key}' at {rect} via URL fallback: {fetch_url}")
+                return
+
+            logger.warning(f"Skipping image block for field '{field_key}' - no valid file path or URL")
         except Exception as e:
             logger.error(f"Failed to insert image for field '{field_key}': {e}")
 
