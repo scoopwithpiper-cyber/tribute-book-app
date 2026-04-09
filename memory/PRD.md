@@ -36,9 +36,27 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 - PyMuPDF (fitz): lineheight is a multiplier of font's natural height (ascender - descender)
 - Applied conversion formula: fitz_lineheight = editor_lineHeight / 1.2
 
+### January 2026 - PDF Output Fidelity Fixes
+
+**Letter Spacing Fix**
+- Implemented `_insert_text_with_letter_spacing()` method using PyMuPDF TextWriter
+- Character-by-character placement with custom spacing between characters
+- Falls back to standard insert_textbox when letter_spacing is 0
+
+**Textarea Content Rendering Fix**
+- Updated `_apply_placeholders()` to properly handle dict values with 'value' key
+- Supports textarea structures like {"value": "multiline\ntext", "type": "textarea"}
+- Preserves newlines for multiline content
+
+**Image Block Rendering Fix**
+- Added `_render_image_block()` method for actual image insertion
+- Uses PyMuPDF's `page.insert_image()` with proper rect coordinates
+- Resolves image paths from personalization data (filePath, url, uploads)
+- No longer shows file names as text
+
 **Files Modified:**
 - `/app/frontend/src/pages/SpreadBlockEditor.js` - Full rewrite using react-konva
-- `/app/backend/automation/personalization_processor.py` - Line height conversion fix
+- `/app/backend/automation/personalization_processor.py` - Line height, letter spacing, textarea, image fixes
 
 **Dependencies Added:**
 - konva@10.2.3
@@ -50,11 +68,14 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 ### P0 (Critical)
 - [x] Konva.js canvas migration
 - [x] Line height bug fix in PDF output
+- [x] Letter spacing in PDF output
+- [x] Textarea content rendering
+- [x] Image block rendering
 
 ### P1 (High Priority)
-- [ ] Image block support in Konva editor
 - [ ] Undo/redo functionality
 - [ ] Multi-block selection
+- [ ] Copy/paste blocks
 
 ### P2 (Medium Priority)
 - [ ] Text effects (shadow, stroke)
@@ -62,6 +83,6 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 - [ ] Template versioning
 
 ## Next Tasks
-1. Test full personalization flow with the new editor
-2. Verify line height consistency across different fonts
+1. Test full personalization flow with the new fixes
+2. Verify letter spacing and line height consistency across different fonts
 3. Add more text styling options (underline, strikethrough)
