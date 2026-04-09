@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Form, Depends, Request, BackgroundTasks
+from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Form, Depends, Request, BackgroundTasks, Response
 from fastapi.responses import FileResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -29,6 +29,7 @@ from automation.template_manager import TemplateManager
 from automation.personalization_session import PersonalizationSessionManager
 from automation.personalization_processor import PersonalizationProcessor
 from assets_manager import AssetsManager, FONTS_DIR, SOUNDS_DIR
+from storage_service import storage
 import aiofiles
 
 ROOT_DIR = Path(__file__).parent
@@ -75,6 +76,26 @@ TEMPLATE_SPREADS_DIR.mkdir(exist_ok=True, parents=True)
 # Max image upload size (5MB)
 MAX_IMAGE_UPLOAD_SIZE = 5 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/jpg"}
+
+
+def _serve_local_or_storage(
+    local_path: Path,
+    storage_key: str,
+    media_type: str,
+    headers: Optional[Dict[str, str]] = None
+):
+    """
+    Serve file from local disk when present, else fetch from object storage.
+    Keeps existing API routes stable while surviving redeploys.
+    """
+    if local_path.exists():
+        return FileResponse(local_path, media_type=media_type, headers=headers or {})
+
+    blob = storage.get_bytes(storage_key)
+    if blob is None:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    return Response(content=blob, media_type=media_type, headers=headers or {})
 
 # Configure logging
 logging.basicConfig(
@@ -238,9 +259,21 @@ async def convert_pdf_to_spreads(pdf_path: str, storybook_id: str) -> tuple:
             
             # Save WebP (primary format - 70% smaller than JPEG)
             img.save(spread_path_webp, "WEBP", quality=85, method=6)
+            with open(spread_path_webp, "rb") as fh:
+                storage.upload_bytes(
+                    storage.build_key("spreads", storybook_id, f"spread_{page_num}.webp"),
+                    fh.read(),
+                    content_type="image/webp"
+                )
             
             # Save JPEG fallback (for older browsers)
             img.save(spread_path_jpg, "JPEG", quality=80, optimize=True, progressive=True)
+            with open(spread_path_jpg, "rb") as fh:
+                storage.upload_bytes(
+                    storage.build_key("spreads", storybook_id, f"spread_{page_num}.jpg"),
+                    fh.read(),
+                    content_type="image/jpeg"
+                )
             
             spreads.append(f"/api/spreads/{storybook_id}/spread_{page_num}.webp")
         
@@ -284,6 +317,12 @@ async def generate_template_spread_images(template_id: str, pdf_path: str, orien
                 img = img.resize((max_width, new_height), Image.Resampling.LANCZOS)
 
             img.save(out_path, "WEBP", quality=85)
+            with open(out_path, "rb") as fh:
+                storage.upload_bytes(
+                    storage.build_key("template-spreads", template_id, f"spread_{page_num}.webp"),
+                    fh.read(),
+                    content_type="image/webp"
+                )
 
             spreads.append({
                 "spread_id": page_num,
@@ -336,8 +375,20 @@ async def convert_pdf_to_storybook(
         
         # Copy PDF to uploads directory (for consistency with existing system)
         uploaded_pdf_path = UPLOAD_DIR / f"{storybook_id}.pdf"
-        # Note: We no longer copy the PDF here - the spreads are generated directly
-        # and the original personalized PDF will be cleaned up after use
+        try:
+            shutil.copy2(pdf_path, uploaded_pdf_path)
+        except Exception:
+            # Non-fatal for runtime if object storage upload succeeds
+            pass
+        try:
+            with open(pdf_path, "rb") as fh:
+                storage.upload_bytes(
+                    storage.build_key("uploads", f"{storybook_id}.pdf"),
+                    fh.read(),
+                    content_type="application/pdf"
+                )
+        except Exception as e:
+            logger.warning(f"Could not persist generated PDF to object storage: {e}")
         
         # Create storybook settings with defaults from template
         settings = StorybookSettings()
@@ -459,6 +510,10 @@ async def upload_template(
         pdf_path = TEMPLATES_DIR / f"{template_id}.pdf"
         with open(pdf_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
+        with open(pdf_path, "rb") as buffer:
+            pdf_bytes = buffer.read()
+        pdf_storage_key = storage.build_key("templates", f"{template_id}.pdf")
+        storage.upload_bytes(pdf_storage_key, pdf_bytes, content_type="application/pdf")
         
         logger.info(f"Saved template PDF: {pdf_path}")
         
@@ -474,6 +529,10 @@ async def upload_template(
         # Generate thumbnail
         thumbnail_path = TEMPLATES_DIR / f"{template_id}_thumbnail.webp"
         await TemplateManager.generate_thumbnail(str(pdf_path), str(thumbnail_path))
+        with open(thumbnail_path, "rb") as buffer:
+            thumbnail_bytes = buffer.read()
+        thumbnail_storage_key = storage.build_key("templates", f"{template_id}_thumbnail.webp")
+        storage.upload_bytes(thumbnail_storage_key, thumbnail_bytes, content_type="image/webp")
         
         # Create template record
         template = Template(
@@ -483,12 +542,14 @@ async def upload_template(
             description=description,
             basePdfPath=str(pdf_path),
             basePdfUrl=f"/api/templates/{template_id}.pdf",
+            basePdfStorageKey=pdf_storage_key,
             fillableFields=fillable_fields,
             fieldMappings=[],
             status="draft",
             orientation=pdf_info["orientation"],
             pageCount=pdf_info["pageCount"],
-            thumbnailUrl=f"/api/templates/{template_id}/thumbnail.webp"
+            thumbnailUrl=f"/api/templates/{template_id}/thumbnail.webp",
+            thumbnailStorageKey=thumbnail_storage_key
         )
         
         # Save to database
@@ -684,10 +745,14 @@ async def delete_template(template_id: str):
         if pdf_path.exists():
             pdf_path.unlink()
             logger.info(f"Deleted template PDF: {pdf_path}")
+        if template.get("basePdfStorageKey"):
+            storage.delete(template["basePdfStorageKey"])
         
         if thumbnail_path.exists():
             thumbnail_path.unlink()
             logger.info(f"Deleted thumbnail: {thumbnail_path}")
+        if template.get("thumbnailStorageKey"):
+            storage.delete(template["thumbnailStorageKey"])
         
         # Delete from database
         result = await db.templates.delete_one({"id": template_id})
@@ -708,22 +773,16 @@ async def delete_template(template_id: str):
 async def get_template_thumbnail(template_id: str):
     """Get template thumbnail"""
     thumbnail_path = TEMPLATES_DIR / f"{template_id}_thumbnail.webp"
-    
-    if not thumbnail_path.exists():
-        raise HTTPException(status_code=404, detail="Thumbnail not found")
-    
-    return FileResponse(thumbnail_path, media_type="image/webp")
+    storage_key = storage.build_key("templates", f"{template_id}_thumbnail.webp")
+    return _serve_local_or_storage(thumbnail_path, storage_key, "image/webp")
 
 
 @api_router.get("/templates/{template_id}.pdf")
 async def get_template_pdf(template_id: str):
     """Get template PDF file"""
     pdf_path = TEMPLATES_DIR / f"{template_id}.pdf"
-    
-    if not pdf_path.exists():
-        raise HTTPException(status_code=404, detail="Template PDF not found")
-    
-    return FileResponse(pdf_path, media_type="application/pdf")
+    storage_key = storage.build_key("templates", f"{template_id}.pdf")
+    return _serve_local_or_storage(pdf_path, storage_key, "application/pdf")
 
 
 # ============================================================================
@@ -771,7 +830,8 @@ async def get_template_spreads(template_id: str):
             else:
                 # Check template-specific cache
                 cached = TEMPLATE_SPREADS_DIR / template_id / f"spread_{i}.webp"
-                if cached.exists():
+                cache_key = storage.build_key("template-spreads", template_id, f"spread_{i}.webp")
+                if cached.exists() or storage.exists(cache_key):
                     spread_image_info.append({
                         "spread_id": i,
                         "image_url": f"/api/template-spreads/{template_id}/spread_{i}.webp",
@@ -789,6 +849,14 @@ async def get_template_spreads(template_id: str):
         # --- Step 3: Generate missing images from template PDF ---
         has_missing = any(s["image_url"] is None for s in spread_image_info)
         pdf_path = template.get("basePdfPath", "")
+        template_storage_key = template.get("basePdfStorageKey") or storage.build_key("templates", f"{template_id}.pdf")
+        if has_missing and pdf_path and not Path(pdf_path).exists() and template_storage_key:
+            template_bytes = storage.get_bytes(template_storage_key)
+            if template_bytes:
+                Path(pdf_path).parent.mkdir(parents=True, exist_ok=True)
+                Path(pdf_path).write_bytes(template_bytes)
+                logger.info(f"Restored template PDF from object storage for spread generation: {template_id}")
+
         if has_missing and pdf_path and Path(pdf_path).exists():
             generated = await generate_template_spread_images(template_id, pdf_path, orientation)
             gen_map = {g["spread_id"]: g for g in generated}
@@ -1659,6 +1727,11 @@ async def upload_personalization_image(
         # Save file
         async with aiofiles.open(file_path, 'wb') as f:
             await f.write(contents)
+        storage.upload_bytes(
+            storage.build_key("sessions", token, filename),
+            contents,
+            content_type=content_type
+        )
         
         # Generate URL
         image_url = f"/api/personalization/uploads/{token}/{filename}"
@@ -1684,11 +1757,13 @@ async def upload_personalization_image(
 async def get_personalization_upload(token: str, filename: str):
     """Serve uploaded personalization images"""
     file_path = SESSION_UPLOADS_DIR / token / filename
-    
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Image not found")
-    
-    return FileResponse(file_path)
+    ext = Path(filename).suffix.lower()
+    media_type = "image/png" if ext == ".png" else "image/jpeg"
+    return _serve_local_or_storage(
+        file_path,
+        storage.build_key("sessions", token, filename),
+        media_type
+    )
 
 
 @api_router.post("/admin/personalization/sessions/{session_token}/resend-email")
@@ -2004,6 +2079,12 @@ async def upload_storybook(
     pdf_path = UPLOAD_DIR / f"{storybook_id}.pdf"
     with open(pdf_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
+    with open(pdf_path, "rb") as buffer:
+        storage.upload_bytes(
+            storage.build_key("uploads", f"{storybook_id}.pdf"),
+            buffer.read(),
+            content_type="application/pdf"
+        )
     
     # Convert to spreads
     spreads, cover_url, orientation, spread_count = await convert_pdf_to_spreads(str(pdf_path), storybook_id)
@@ -2090,6 +2171,13 @@ async def delete_storybook(storybook_id: str):
         pdf_path.unlink()
     if spread_dir.exists():
         shutil.rmtree(spread_dir)
+    storage.delete(storage.build_key("uploads", f"{storybook_id}.pdf"))
+    # Best-effort delete of common spread filenames
+    for i in range(0, 400):
+        deleted_any = storage.delete(storage.build_key("spreads", storybook_id, f"spread_{i}.webp"))
+        storage.delete(storage.build_key("spreads", storybook_id, f"spread_{i}.jpg"))
+        if not deleted_any and i > 10:
+            break
     
     result = await db.storybooks.delete_one({"id": storybook_id})
     
@@ -2117,27 +2205,30 @@ async def verify_storybook_password(storybook_id: str, verify: PasswordVerify):
 @api_router.get("/spreads/{storybook_id}/{filename}")
 async def get_spread(storybook_id: str, filename: str):
     spread_path = SPREADS_DIR / storybook_id / filename
-    
-    if not spread_path.exists():
-        raise HTTPException(status_code=404, detail="Spread not found")
-    
+
     # Add aggressive caching headers for spread images
     headers = {
         "Cache-Control": "public, max-age=31536000, immutable",  # Cache for 1 year
         "ETag": f'"{storybook_id}-{filename}"',
         "Accept-Ranges": "bytes"
     }
-    
-    return FileResponse(spread_path, headers=headers)
+    ext = Path(filename).suffix.lower()
+    media_type = "image/webp" if ext == ".webp" else "image/jpeg"
+    return _serve_local_or_storage(
+        spread_path,
+        storage.build_key("spreads", storybook_id, filename),
+        media_type,
+        headers=headers
+    )
 
 @api_router.get("/uploads/{filename}")
 async def get_upload(filename: str):
     file_path = UPLOAD_DIR / filename
-    
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found")
-    
-    return FileResponse(file_path)
+    return _serve_local_or_storage(
+        file_path,
+        storage.build_key("uploads", filename),
+        "application/pdf"
+    )
 
 @api_router.get("/download-backup")
 async def download_backup():
@@ -2185,8 +2276,6 @@ async def list_fonts():
 async def serve_font(filename: str):
     """Serve a font file"""
     file_path = FONTS_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Font not found")
     
     # Determine content type
     ext = Path(filename).suffix.lower()
@@ -2197,13 +2286,14 @@ async def serve_font(filename: str):
         '.woff2': 'font/woff2'
     }
     
-    return FileResponse(
+    return _serve_local_or_storage(
         file_path,
-        media_type=content_types.get(ext, 'application/octet-stream'),
+        storage.build_key("assets", "fonts", filename),
+        content_types.get(ext, 'application/octet-stream'),
         headers={
             "Cache-Control": "public, max-age=31536000",
             "Access-Control-Allow-Origin": "*"
-        }
+        },
     )
 
 
@@ -2243,8 +2333,6 @@ async def list_sounds():
 async def serve_sound(filename: str):
     """Serve a sound file"""
     file_path = SOUNDS_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Sound not found")
     
     # Determine content type
     ext = Path(filename).suffix.lower()
@@ -2253,13 +2341,14 @@ async def serve_sound(filename: str):
         '.wav': 'audio/wav'
     }
     
-    return FileResponse(
+    return _serve_local_or_storage(
         file_path,
-        media_type=content_types.get(ext, 'application/octet-stream'),
+        storage.build_key("assets", "sounds", filename),
+        content_types.get(ext, 'application/octet-stream'),
         headers={
             "Cache-Control": "public, max-age=31536000",
             "Access-Control-Allow-Origin": "*"
-        }
+        },
     )
 
 
@@ -2473,14 +2562,13 @@ async def preview_template_pdf(template_id: str, request: Request):
 async def get_template_spread_image(template_id: str, filename: str):
     """Serve cached template spread images generated from the template PDF"""
     file_path = TEMPLATE_SPREADS_DIR / template_id / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Template spread image not found")
     ext = Path(filename).suffix.lower()
     media_type = "image/webp" if ext == ".webp" else "image/jpeg"
-    return FileResponse(
+    return _serve_local_or_storage(
         file_path,
-        media_type=media_type,
-        headers={"Cache-Control": "public, max-age=3600"},
+        storage.build_key("template-spreads", template_id, filename),
+        media_type,
+        headers={"Cache-Control": "public, max-age=3600"}
     )
 
 

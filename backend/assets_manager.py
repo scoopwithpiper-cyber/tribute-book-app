@@ -9,6 +9,8 @@ import logging
 import uuid
 import os
 
+from storage_service import storage
+
 logger = logging.getLogger(__name__)
 
 # Asset directories
@@ -68,6 +70,7 @@ class AssetsManager:
             "originalFilename": filename,
             "filename": safe_filename,
             "filePath": str(file_path),
+            "storageKey": storage.build_key("assets", "fonts", safe_filename),
             "publicUrl": f"/api/assets/fonts/{safe_filename}",
             "extension": ext,
             "fileSize": len(file_content),
@@ -77,6 +80,11 @@ class AssetsManager:
         
         # Save to database
         await self.db.assets.insert_one(font_data)
+        storage.upload_bytes(
+            font_data["storageKey"],
+            file_content,
+            content_type="font/ttf" if ext == ".ttf" else None
+        )
         
         logger.info(f"Font uploaded: {font_name} ({font_id})")
         return {k: v for k, v in font_data.items() if k != '_id'}
@@ -106,6 +114,8 @@ class AssetsManager:
         file_path = Path(font["filePath"])
         if file_path.exists():
             file_path.unlink()
+        if font.get("storageKey"):
+            storage.delete(font["storageKey"])
         
         # Delete from database
         await self.db.assets.delete_one({"id": font_id})
@@ -150,6 +160,7 @@ class AssetsManager:
             "originalFilename": filename,
             "filename": safe_filename,
             "filePath": str(file_path),
+            "storageKey": storage.build_key("assets", "sounds", safe_filename),
             "publicUrl": f"/api/assets/sounds/{safe_filename}",
             "extension": ext,
             "fileSize": len(file_content),
@@ -159,6 +170,11 @@ class AssetsManager:
         
         # Save to database
         await self.db.assets.insert_one(sound_data)
+        storage.upload_bytes(
+            sound_data["storageKey"],
+            file_content,
+            content_type="audio/mpeg" if ext == ".mp3" else "audio/wav" if ext == ".wav" else None
+        )
         
         logger.info(f"Sound uploaded: {sound_name} ({sound_id})")
         return {k: v for k, v in sound_data.items() if k != '_id'}
@@ -188,6 +204,8 @@ class AssetsManager:
         file_path = Path(sound["filePath"])
         if file_path.exists():
             file_path.unlink()
+        if sound.get("storageKey"):
+            storage.delete(sound["storageKey"])
         
         # Delete from database
         await self.db.assets.delete_one({"id": sound_id})

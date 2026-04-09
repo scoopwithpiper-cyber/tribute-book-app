@@ -93,6 +93,8 @@ class Template(BaseModel):
     # File references
     basePdfPath: str
     basePdfUrl: str
+    basePdfStorageKey: Optional[str] = None
+    thumbnailStorageKey: Optional[str] = None
     
     # Fillable fields (auto-detected from PDF)
     fillableFields: List[FillableField] = []
@@ -167,6 +169,7 @@ class TemplateSnapshot(BaseModel):
     """Frozen template data at order/session time"""
     productSlug: str
     basePdfPath: str
+    basePdfStorageKey: Optional[str] = None
     title: str
     fieldMappings: List[Dict] = []
     field_definitions: List[Dict] = []
