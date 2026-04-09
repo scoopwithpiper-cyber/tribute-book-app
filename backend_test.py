@@ -11,7 +11,7 @@ from datetime import datetime
 import uuid
 
 # Use the public endpoint from frontend .env
-API_BASE_URL = "https://personalize-pdf.preview.emergentagent.com"
+API_BASE_URL = "https://react-konva-spreads.preview.emergentagent.com"
 
 class StorybookVaultTester:
     def __init__(self):
@@ -315,12 +315,86 @@ class StorybookVaultTester:
                 
                 self.log(f"   ✓ Template spreads API works")
                 self.log(f"   ✓ Found {len(spreads)} spreads and {len(field_definitions)} field definitions")
+                
+                # Test spread block update endpoint
+                if spreads:
+                    spread_id = spreads[0].get("spread_id", 0)
+                    test_blocks = [
+                        {
+                            "block_id": "test_block_1",
+                            "type": "text",
+                            "x": 100,
+                            "y": 100,
+                            "width": 200,
+                            "height": 50,
+                            "text_template": "Test [field_key]",
+                            "font_family": "Helvetica",
+                            "font_size": 24,
+                            "line_height": 1.2,
+                            "color": "#000000"
+                        }
+                    ]
+                    
+                    update_response = requests.put(
+                        f"{self.base_url}/api/admin/templates/{template_id}/spreads/{spread_id}/blocks",
+                        headers=headers,
+                        json=test_blocks,
+                        timeout=10
+                    )
+                    
+                    if update_response.status_code == 200:
+                        self.log(f"   ✓ Spread blocks update API works")
+                    else:
+                        self.log(f"   ⚠ Spread blocks update failed: {update_response.status_code}")
+                
                 return True
             else:
                 self.log(f"   ✗ Template spreads API failed: {response.status_code}")
                 return False
         except Exception as e:
             self.log(f"   ✗ Template spreads error: {str(e)}")
+            return False
+    
+    def test_template_individual_endpoint(self):
+        """Test individual template endpoint for SpreadBlockEditor"""
+        try:
+            # First get templates to find an active one
+            response = requests.get(f"{self.base_url}/api/templates", timeout=10)
+            if response.status_code != 200:
+                self.log("   ✗ Could not fetch templates for individual test")
+                return False
+                
+            templates = response.json().get("templates", [])
+            active_template = next((t for t in templates if t.get("status") == "active"), None)
+            
+            if not active_template:
+                self.log("   ✗ No active template found for individual test")
+                return False
+            
+            template_id = active_template.get("id")
+            
+            response = requests.get(
+                f"{self.base_url}/api/templates/{template_id}",
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                required_fields = ["id", "title", "status", "orientation", "pageCount"]
+                
+                missing_fields = [field for field in required_fields if field not in data]
+                if missing_fields:
+                    self.log(f"   ✗ Missing required fields: {missing_fields}")
+                    return False
+                
+                self.log(f"   ✓ Individual template API works")
+                self.log(f"   ✓ Template: {data.get('title')} ({data.get('pageCount')} pages)")
+                return True
+            else:
+                self.log(f"   ✗ Individual template API failed: {response.status_code}")
+                return False
+        except Exception as e:
+            self.log(f"   ✗ Individual template error: {str(e)}")
             return False
     
     def run_all_tests(self):
@@ -342,6 +416,7 @@ class StorybookVaultTester:
         
         # Admin panel tests
         self.run_test("Admin Personalization Sessions", self.test_admin_personalization_sessions)
+        self.run_test("Individual Template Endpoint", self.test_template_individual_endpoint)
         self.run_test("Admin Template Spreads for Editor", self.test_admin_template_spreads)
         
         # Summary

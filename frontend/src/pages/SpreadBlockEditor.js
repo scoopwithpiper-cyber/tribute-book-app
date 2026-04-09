@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { fabric } from 'fabric';
+import { Stage, Layer, Text, Transformer, Rect, Image as KonvaImage } from 'react-konva';
+import useImage from 'use-image';
 import {
   ChevronLeft, Plus, Trash2, Eye, EyeOff, Save, Loader2,
   AlignLeft, AlignCenter, AlignRight, Bold, Italic, Type,
@@ -19,6 +20,118 @@ const SYSTEM_FONTS = [
 
 const genId = () => `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
+// ── Konva Text Block Component ─────────────────────────────────────────────────
+function TextBlock({ block, scale, isSelected, onSelect, onChange, isPreview, applyPreviewText }) {
+  const shapeRef = useRef(null);
+  const transformerRef = useRef(null);
+
+  const displayText = isPreview
+    ? applyPreviewText(block.text_template || '')
+    : (block.text_template || 'New text block');
+
+  useEffect(() => {
+    if (isSelected && transformerRef.current && shapeRef.current) {
+      transformerRef.current.nodes([shapeRef.current]);
+      transformerRef.current.getLayer().batchDraw();
+    }
+  }, [isSelected]);
+
+  const handleDragEnd = (e) => {
+    const node = e.target;
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+    });
+  };
+
+  const handleTransformEnd = () => {
+    const node = shapeRef.current;
+    if (!node) return;
+
+    const scaleX = node.scaleX();
+    const scaleY = node.scaleY();
+
+    // Reset scale to 1 and apply to width/height
+    node.scaleX(1);
+    node.scaleY(1);
+
+    const newWidth = Math.max(40, node.width() * scaleX);
+    const newHeight = Math.max(20, node.height() * scaleY);
+
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+      width: Math.round(newWidth / scale),
+      height: Math.round(newHeight / scale),
+      rotation: Math.round(node.rotation() || 0),
+    });
+  };
+
+  return (
+    <>
+      <Text
+        ref={shapeRef}
+        x={(block.x || 0) * scale}
+        y={(block.y || 0) * scale}
+        width={Math.max(40, (block.width || 200) * scale)}
+        height={(block.height || 50) * scale}
+        text={displayText}
+        fontSize={Math.max(8, Math.round((block.font_size || 24) * scale))}
+        fontFamily={block.font_family || 'Helvetica'}
+        fontStyle={`${block.font_weight === 'bold' ? 'bold' : ''} ${block.italic ? 'italic' : ''}`.trim() || 'normal'}
+        fill={block.color || '#000000'}
+        align={block.alignment || 'left'}
+        verticalAlign="top"
+        rotation={block.rotation || 0}
+        letterSpacing={(block.letter_spacing || 0) / 1000 * (block.font_size || 24) * scale}
+        lineHeight={block.line_height || 1.2}
+        wrap="word"
+        draggable={!isPreview}
+        onClick={() => onSelect(block)}
+        onTap={() => onSelect(block)}
+        onDragEnd={handleDragEnd}
+        onTransformEnd={handleTransformEnd}
+      />
+      {isSelected && !isPreview && (
+        <Transformer
+          ref={transformerRef}
+          boundBoxFunc={(oldBox, newBox) => {
+            // Limit resize
+            if (newBox.width < 30 || newBox.height < 15) {
+              return oldBox;
+            }
+            return newBox;
+          }}
+          borderStroke="#7c3aed"
+          anchorStroke="#7c3aed"
+          anchorFill="#ffffff"
+          anchorSize={8}
+          rotateEnabled={true}
+          enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right']}
+        />
+      )}
+    </>
+  );
+}
+
+// ── Background Image Component ─────────────────────────────────────────────────
+function BackgroundImage({ url, width, height }) {
+  const [image] = useImage(url, 'anonymous');
+  
+  if (!image) return null;
+  
+  return (
+    <KonvaImage
+      image={image}
+      width={width}
+      height={height}
+      listening={false}
+    />
+  );
+}
+
 // ── Main Component ─────────────────────────────────────────────────────────────
 function SpreadBlockEditor() {
   const { templateId } = useParams();
@@ -29,82 +142,36 @@ function SpreadBlockEditor() {
   const [spreads, setSpreads] = useState([]);
   const [fieldDefs, setFieldDefs] = useState([]);
   const [currentSpreadId, setCurrentSpreadId] = useState(0);
-  const [selectedBlockData, setSelectedBlockData] = useState(null);
+  const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [isPreview, setIsPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [canvasReady, setCanvasReady] = useState(false);
+
+  // Canvas dimensions
+  const [canvasWidth, setCanvasWidth] = useState(CANVAS_MAX_WIDTH);
+  const [canvasHeight, setCanvasHeight] = useState(520);
+  const [scale, setScale] = useState(1);
 
   // Custom fonts from assets library
   const [availableFonts, setAvailableFonts] = useState([]);
 
   // Right panel
-  const [rightTab, setRightTab] = useState('block'); // 'block' | 'fields'
-  const [quickDefineKey, setQuickDefineKey] = useState(null); // pre-fill key in Fields tab
+  const [rightTab, setRightTab] = useState('block');
+  const [quickDefineKey, setQuickDefineKey] = useState(null);
 
   // Preview modal
   const [previewDataUrl, setPreviewDataUrl] = useState(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [generatingPreview, setGeneratingPreview] = useState(false);
 
-  // Fabric refs
-  const canvasRef = useRef(null);
-  const fabricRef = useRef(null);
-  const scaleRef = useRef(1);
-  const isLoadingRef = useRef(false);
+  // Refs
+  const stageRef = useRef(null);
+  const containerRef = useRef(null);
 
-  // ── Init Fabric Canvas ───────────────────────────────────────────────────────
-  useEffect(() => {
-    if (loading) return;
-    if (!canvasRef.current || fabricRef.current) return;
-
-    const canvas = new fabric.Canvas(canvasRef.current, {
-      width: CANVAS_MAX_WIDTH,
-      height: 520,
-      backgroundColor: '#e5e7eb',
-      preserveObjectStacking: true,
-    });
-    fabricRef.current = canvas;
-    setCanvasReady(true);
-
-    const onSelect = ({ selected }) => {
-      if (selected?.[0]?.data) {
-        setSelectedBlockData({ ...selected[0].data });
-        setRightTab('block');
-      }
-    };
-    const onClear = () => setSelectedBlockData(null);
-    const onModified = ({ target }) => {
-      if (!target?.data) return;
-      const s = scaleRef.current;
-      const w = (target.width || 200) * (target.scaleX || 1);
-      const h = (target.height || 50) * (target.scaleY || 1);
-      target.set({ scaleX: 1, scaleY: 1 });
-      target.data = {
-        ...target.data,
-        x: Math.round(target.left / s),
-        y: Math.round(target.top / s),
-        width: Math.round(w / s),
-        height: Math.round(h / s),
-        rotation: Math.round(target.angle || 0),
-      };
-      setSelectedBlockData({ ...target.data });
-    };
-
-    canvas.on('selection:created', onSelect);
-    canvas.on('selection:updated', onSelect);
-    canvas.on('selection:cleared', onClear);
-    canvas.on('object:modified', onModified);
-
-    return () => {
-      canvas.off('selection:created', onSelect);
-      canvas.off('selection:updated', onSelect);
-      canvas.off('selection:cleared', onClear);
-      canvas.off('object:modified', onModified);
-      canvas.dispose();
-      fabricRef.current = null;
-    };
-  }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Get current spread and its blocks
+  const currentSpread = spreads.find(s => s.spread_id === currentSpreadId);
+  const blocks = currentSpread?.blocks || [];
+  const selectedBlock = blocks.find(b => b.block_id === selectedBlockId);
 
   // ── Load Template + Spreads ──────────────────────────────────────────────────
   useEffect(() => {
@@ -136,7 +203,7 @@ function SpreadBlockEditor() {
         const data = await res.json();
         const fonts = data.fonts || [];
 
-        // Register each font so Fabric.js canvas can render it
+        // Register each font for canvas rendering
         await Promise.all(fonts.map(async (font) => {
           try {
             const ff = new FontFace(font.name, `url(${API_URL}${font.publicUrl})`);
@@ -148,15 +215,32 @@ function SpreadBlockEditor() {
         }));
 
         setAvailableFonts(fonts);
-
-        // Re-render canvas once fonts are ready (so custom-font blocks display correctly)
-        if (fabricRef.current) fabricRef.current.requestRenderAll();
       } catch (e) {
         console.warn('Failed to fetch custom fonts:', e);
       }
     };
     loadFonts();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Load Spread Image and Calculate Canvas Size ──────────────────────────────
+  useEffect(() => {
+    if (!currentSpread?.spread_image_url) {
+      setCanvasWidth(CANVAS_MAX_WIDTH);
+      setCanvasHeight(520);
+      setScale(1);
+      return;
+    }
+
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const imgScale = CANVAS_MAX_WIDTH / img.width;
+      setScale(imgScale);
+      setCanvasWidth(CANVAS_MAX_WIDTH);
+      setCanvasHeight(Math.round(img.height * imgScale));
+    };
+    img.src = `${API_URL}${currentSpread.spread_image_url}`;
+  }, [currentSpread?.spread_image_url]);
 
   // ── Preview text helper ──────────────────────────────────────────────────────
   const applyPreviewText = useCallback((tmpl = '') =>
@@ -165,184 +249,100 @@ function SpreadBlockEditor() {
       return def?.placeholder || `«${key}»`;
     }), [fieldDefs]);
 
-  // ── Load blocks onto canvas ──────────────────────────────────────────────────
-  const loadBlocksToCanvas = useCallback((blocks) => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
-    const s = scaleRef.current;
-    canvas.getObjects().forEach(o => canvas.remove(o));
-
-    blocks.forEach(block => {
-      if (block.type !== 'text') return;
-      const displayText = isPreview
-        ? applyPreviewText(block.text_template || '')
-        : (block.text_template || 'New text block');
-
-      const tbox = new fabric.Textbox(displayText, {
-        left: (block.x || 0) * s,
-        top: (block.y || 0) * s,
-        width: Math.max(40, (block.width || 200) * s),
-        fontSize: Math.max(8, Math.round((block.font_size || 24) * s)),
-        fontFamily: block.font_family || 'Helvetica',
-        fontWeight: block.font_weight || 'normal',
-        fontStyle: block.italic ? 'italic' : 'normal',
-        fill: block.color || '#000000',
-        textAlign: block.alignment || 'left',
-        angle: block.rotation || 0,
-        charSpacing: block.letter_spacing || 0,
-        lineHeight: block.line_height || 1.2,
-        editable: false,
-        borderColor: '#7c3aed',
-        cornerColor: '#7c3aed',
-        cornerSize: 8,
-        transparentCorners: false,
-        data: { ...block },
-      });
-      canvas.add(tbox);
-    });
-    canvas.renderAll();
-  }, [isPreview, applyPreviewText]);
-
-  // ── Load spread image + blocks ───────────────────────────────────────────────
-  const loadSpread = useCallback((spreadId) => {
-    const canvas = fabricRef.current;
-    if (!canvas || isLoadingRef.current) return;
-
-    const spread = spreads.find(s => s.spread_id === spreadId);
-    isLoadingRef.current = true;
-
-    canvas.getObjects().forEach(o => canvas.remove(o));
-    canvas.setBackgroundImage(null, () => {});
-
-    if (!spread?.spread_image_url) {
-      canvas.setWidth(CANVAS_MAX_WIDTH);
-      canvas.setHeight(520);
-      canvas.backgroundColor = '#e5e7eb';
-      scaleRef.current = 1;
-      canvas.renderAll();
-      loadBlocksToCanvas(spread?.blocks || []);
-      isLoadingRef.current = false;
-      return;
-    }
-
-    const url = `${API_URL}${spread.spread_image_url}`;
-    fabric.Image.fromURL(url, (img) => {
-      if (!img) { canvas.renderAll(); isLoadingRef.current = false; return; }
-      const scale = CANVAS_MAX_WIDTH / img.width;
-      scaleRef.current = scale;
-      canvas.setWidth(CANVAS_MAX_WIDTH);
-      canvas.setHeight(Math.round(img.height * scale));
-      canvas.setBackgroundImage(img, () => {
-        canvas.renderAll();
-        loadBlocksToCanvas(spread.blocks || []);
-        isLoadingRef.current = false;
-      }, { scaleX: scale, scaleY: scale, originX: 'left', originY: 'top' });
-    }, { crossOrigin: 'anonymous' });
-  }, [spreads, loadBlocksToCanvas]);
-
-  useEffect(() => {
-    if (canvasReady && spreads.length > 0) loadSpread(currentSpreadId);
-  }, [currentSpreadId, spreads, canvasReady, loadSpread]);
-
-  useEffect(() => {
-    if (!canvasReady || spreads.length === 0) return;
-    const spread = spreads.find(s => s.spread_id === currentSpreadId);
-    if (spread) loadBlocksToCanvas(spread.blocks || []);
-  }, [isPreview, canvasReady]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // ── Add Text Block ───────────────────────────────────────────────────────────
   const addTextBlock = () => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
-    const s = scaleRef.current;
     const block = {
       spread_id: currentSpreadId,
       block_id: genId(),
       type: 'text',
-      x: Math.round(canvas.width / 2 / s) - 100,
-      y: Math.round(canvas.height / 2 / s) - 20,
-      width: 200, height: 50,
+      x: Math.round(canvasWidth / 2 / scale) - 100,
+      y: Math.round(canvasHeight / 2 / scale) - 20,
+      width: 200,
+      height: 50,
       text_template: 'Enter text or use [field_key]',
-      font_family: 'Helvetica', font_size: 24,
-      font_weight: 'normal', italic: false,
-      font_id: null, font_url: null,
-      color: '#000000', alignment: 'center',
-      letter_spacing: 0, line_height: 1.2,
-      max_lines: 2, overflow_behavior: 'shrink',
-      rotation: 0, z_index: 1, allowed_fields: [],
+      font_family: 'Helvetica',
+      font_size: 24,
+      font_weight: 'normal',
+      italic: false,
+      font_id: null,
+      font_url: null,
+      color: '#000000',
+      alignment: 'center',
+      letter_spacing: 0,
+      line_height: 1.2,
+      max_lines: 2,
+      overflow_behavior: 'shrink',
+      rotation: 0,
+      z_index: 1,
+      allowed_fields: [],
     };
-    const tbox = new fabric.Textbox(block.text_template, {
-      left: block.x * s, top: block.y * s,
-      width: block.width * s,
-      fontSize: Math.round(block.font_size * s),
-      fontFamily: block.font_family, fill: block.color,
-      textAlign: block.alignment,
-      charSpacing: block.letter_spacing,
-      lineHeight: block.line_height,
-      editable: false,
-      borderColor: '#7c3aed', cornerColor: '#7c3aed',
-      cornerSize: 8, transparentCorners: false,
-      data: block,
-    });
-    canvas.add(tbox);
-    canvas.setActiveObject(tbox);
-    canvas.renderAll();
-    setSelectedBlockData({ ...block });
+
+    setSpreads(prev => prev.map(s =>
+      s.spread_id === currentSpreadId
+        ? { ...s, blocks: [...(s.blocks || []), block] }
+        : s
+    ));
+    setSelectedBlockId(block.block_id);
     setRightTab('block');
+  };
+
+  // ── Handle Block Selection ───────────────────────────────────────────────────
+  const handleSelectBlock = (block) => {
+    setSelectedBlockId(block.block_id);
+    setRightTab('block');
+  };
+
+  // ── Handle Block Change ──────────────────────────────────────────────────────
+  const handleBlockChange = (updatedBlock) => {
+    setSpreads(prev => prev.map(s =>
+      s.spread_id === currentSpreadId
+        ? {
+            ...s,
+            blocks: s.blocks.map(b =>
+              b.block_id === updatedBlock.block_id ? updatedBlock : b
+            )
+          }
+        : s
+    ));
+  };
+
+  // ── Handle Stage Click (Deselect) ────────────────────────────────────────────
+  const handleStageClick = (e) => {
+    // Clicked on empty area
+    if (e.target === e.target.getStage() || e.target.className === 'Image') {
+      setSelectedBlockId(null);
+    }
   };
 
   // ── Delete Selected Block ────────────────────────────────────────────────────
   const deleteSelected = () => {
-    const canvas = fabricRef.current;
-    const active = canvas?.getActiveObject();
-    if (!active) return;
-    canvas.remove(active);
-    canvas.renderAll();
-    setSelectedBlockData(null);
+    if (!selectedBlockId) return;
+    setSpreads(prev => prev.map(s =>
+      s.spread_id === currentSpreadId
+        ? { ...s, blocks: s.blocks.filter(b => b.block_id !== selectedBlockId) }
+        : s
+    ));
+    setSelectedBlockId(null);
     toast.success('Block removed');
   };
 
   // ── Update Block Property ────────────────────────────────────────────────────
   const updateBlockProp = (field, value) => {
-    const canvas = fabricRef.current;
-    const active = canvas?.getActiveObject();
-    if (!active?.data) return;
-    const s = scaleRef.current;
-    switch (field) {
-      case 'text_template':
-        active.set('text', isPreview ? applyPreviewText(value) : value);
-        break;
-      case 'font_size':
-        active.set('fontSize', Math.max(6, Math.round(Number(value) * s)));
-        break;
-      case 'font_family': active.set('fontFamily', value); break;
-      case 'font_weight': active.set('fontWeight', value); break;
-      case 'italic': active.set('fontStyle', value ? 'italic' : 'normal'); break;
-      case 'color': active.set('fill', value); break;
-      case 'alignment': active.set('textAlign', value); break;
-      case 'letter_spacing': active.set('charSpacing', Number(value) || 0); break;
-      case 'line_height': active.set('lineHeight', Math.max(0.5, Number(value) || 1.2)); break;
-      default: break;
-    }
-    active.data = { ...active.data, [field]: value };
-    canvas.renderAll();
-    setSelectedBlockData(prev => ({ ...prev, [field]: value }));
+    if (!selectedBlock) return;
+    const updated = { ...selectedBlock, [field]: value };
+    handleBlockChange(updated);
   };
 
-  // ── Update Font Selection (sets font_family + font_id + font_url atomically) ─
+  // ── Update Font Selection ────────────────────────────────────────────────────
   const updateFontSelection = (fontData) => {
-    const canvas = fabricRef.current;
-    const active = canvas?.getActiveObject();
-    if (!active?.data) return;
-    active.set('fontFamily', fontData.font_family);
-    const updates = {
+    if (!selectedBlock) return;
+    const updated = {
+      ...selectedBlock,
       font_family: fontData.font_family,
       font_id: fontData.font_id || null,
       font_url: fontData.font_url || null,
     };
-    active.data = { ...active.data, ...updates };
-    canvas.renderAll();
-    setSelectedBlockData(prev => ({ ...prev, ...updates }));
+    handleBlockChange(updated);
   };
 
   // ── Save Field Definitions ───────────────────────────────────────────────────
@@ -363,47 +363,40 @@ function SpreadBlockEditor() {
 
   // ── Save Spread Blocks ───────────────────────────────────────────────────────
   const saveBlocks = async () => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
     setSaving(true);
-    const s = scaleRef.current;
-    const blocks = canvas.getObjects()
-      .filter(obj => obj.data?.block_id)
-      .map(obj => ({
-        spread_id: currentSpreadId,
-        block_id: obj.data.block_id,
-        type: obj.data.type || 'text',
-        x: Math.round(obj.left / s),
-        y: Math.round(obj.top / s),
-        width: Math.round(obj.width / s),
-        height: Math.round((obj.height * (obj.scaleY || 1)) / s),
-        text_template: obj.data.text_template || obj.text || '',
-        font_family: obj.fontFamily || 'Helvetica',
-        font_id: obj.data.font_id || null,
-        font_url: obj.data.font_url || null,
-        font_size: Math.round((obj.fontSize || 24) / s),
-        font_weight: obj.fontWeight || 'normal',
-        italic: obj.fontStyle === 'italic',
-        color: obj.fill || '#000000',
-        alignment: obj.textAlign || 'left',
-        letter_spacing: obj.charSpacing || 0,
-        line_height: obj.lineHeight || 1.2,
-        max_lines: obj.data.max_lines || 1,
-        overflow_behavior: obj.data.overflow_behavior || 'shrink',
-        rotation: Math.round(obj.angle || 0),
-        z_index: obj.data.z_index || 1,
-        allowed_fields: obj.data.allowed_fields || [],
-      }));
+    const blocksToSave = blocks.map(block => ({
+      spread_id: currentSpreadId,
+      block_id: block.block_id,
+      type: block.type || 'text',
+      x: block.x || 0,
+      y: block.y || 0,
+      width: block.width || 200,
+      height: block.height || 50,
+      text_template: block.text_template || '',
+      font_family: block.font_family || 'Helvetica',
+      font_id: block.font_id || null,
+      font_url: block.font_url || null,
+      font_size: block.font_size || 24,
+      font_weight: block.font_weight || 'normal',
+      italic: block.italic || false,
+      color: block.color || '#000000',
+      alignment: block.alignment || 'left',
+      letter_spacing: block.letter_spacing || 0,
+      line_height: block.line_height || 1.2,
+      max_lines: block.max_lines || 1,
+      overflow_behavior: block.overflow_behavior || 'shrink',
+      rotation: block.rotation || 0,
+      z_index: block.z_index || 1,
+      allowed_fields: block.allowed_fields || [],
+    }));
+
     try {
       const res = await fetch(
         `${API_URL}/api/admin/templates/${templateId}/spreads/${currentSpreadId}/blocks`,
-        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(blocks) }
+        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(blocksToSave) }
       );
       if (!res.ok) throw new Error();
-      setSpreads(prev => prev.map(s =>
-        s.spread_id === currentSpreadId ? { ...s, blocks } : s
-      ));
-      toast.success(`Saved ${blocks.length} block${blocks.length !== 1 ? 's' : ''} for page ${currentSpreadId + 1}`);
+      toast.success(`Saved ${blocksToSave.length} block${blocksToSave.length !== 1 ? 's' : ''} for page ${currentSpreadId + 1}`);
     } catch {
       toast.error('Failed to save blocks');
     } finally {
@@ -413,32 +406,15 @@ function SpreadBlockEditor() {
 
   // ── Full Preview ─────────────────────────────────────────────────────────────
   const showFullPreview = () => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
+    const stage = stageRef.current;
+    if (!stage) return;
     setGeneratingPreview(true);
 
-    // Temporarily apply preview text to all blocks
-    const backups = [];
-    canvas.getObjects().forEach(obj => {
-      if (obj.data?.text_template) {
-        backups.push({ obj, text: obj.text });
-        obj.set('text', applyPreviewText(obj.data.text_template));
-      }
-    });
-    canvas.renderAll();
-
-    // Capture at 2× resolution
     setTimeout(() => {
-      const dataUrl = canvas.toDataURL({ format: 'jpeg', quality: 0.9, multiplier: 2 });
+      const dataUrl = stage.toDataURL({ pixelRatio: 2, mimeType: 'image/jpeg', quality: 0.9 });
       setPreviewDataUrl(dataUrl);
       setShowPreviewModal(true);
       setGeneratingPreview(false);
-
-      // Restore edit text if not in preview mode
-      if (!isPreview) {
-        backups.forEach(({ obj, text }) => obj.set('text', text));
-        canvas.renderAll();
-      }
     }, 80);
   };
 
@@ -543,7 +519,10 @@ function SpreadBlockEditor() {
             {spreads.map(spread => (
               <button
                 key={spread.spread_id}
-                onClick={() => setCurrentSpreadId(spread.spread_id)}
+                onClick={() => {
+                  setCurrentSpreadId(spread.spread_id);
+                  setSelectedBlockId(null);
+                }}
                 className={`w-full rounded-lg border-2 transition-all p-1 text-left ${
                   currentSpreadId === spread.spread_id
                     ? 'border-purple-500 bg-purple-50'
@@ -597,7 +576,7 @@ function SpreadBlockEditor() {
               <Plus size={14} />
               Add Text Block
             </button>
-            {selectedBlockData && !isPreview && (
+            {selectedBlockId && !isPreview && (
               <button
                 onClick={deleteSelected}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-sm hover:bg-red-100 border border-red-200 transition-colors"
@@ -610,14 +589,57 @@ function SpreadBlockEditor() {
             <div className="flex-1" />
             <span className="text-xs text-gray-400">
               Page {currentSpreadId + 1} / {spreads.length}
-              {selectedBlockData && <span className="ml-2 text-purple-500">· block selected</span>}
+              {selectedBlockId && <span className="ml-2 text-purple-500">· block selected</span>}
             </span>
           </div>
 
           {/* Canvas scroll area */}
-          <div className="flex-1 overflow-auto p-4 flex items-start justify-center bg-gray-200">
+          <div ref={containerRef} className="flex-1 overflow-auto p-4 flex items-start justify-center bg-gray-200">
             <div className="shadow-xl rounded overflow-hidden" data-testid="canvas-container">
-              <canvas ref={canvasRef} />
+              <Stage
+                ref={stageRef}
+                width={canvasWidth}
+                height={canvasHeight}
+                onClick={handleStageClick}
+                onTap={handleStageClick}
+                style={{ backgroundColor: '#e5e7eb' }}
+              >
+                <Layer>
+                  {/* Background color/image */}
+                  <Rect
+                    x={0}
+                    y={0}
+                    width={canvasWidth}
+                    height={canvasHeight}
+                    fill="#e5e7eb"
+                    listening={false}
+                  />
+                  {currentSpread?.spread_image_url && (
+                    <BackgroundImage
+                      url={`${API_URL}${currentSpread.spread_image_url}`}
+                      width={canvasWidth}
+                      height={canvasHeight}
+                    />
+                  )}
+                </Layer>
+                <Layer>
+                  {/* Text blocks */}
+                  {blocks.map(block => (
+                    block.type === 'text' && (
+                      <TextBlock
+                        key={block.block_id}
+                        block={block}
+                        scale={scale}
+                        isSelected={selectedBlockId === block.block_id}
+                        onSelect={handleSelectBlock}
+                        onChange={handleBlockChange}
+                        isPreview={isPreview}
+                        applyPreviewText={applyPreviewText}
+                      />
+                    )
+                  ))}
+                </Layer>
+              </Stage>
             </div>
           </div>
 
@@ -645,7 +667,7 @@ function SpreadBlockEditor() {
             >
               <Type size={13} />
               Block
-              {selectedBlockData && (
+              {selectedBlock && (
                 <span className="w-2 h-2 rounded-full bg-purple-500" />
               )}
             </button>
@@ -671,9 +693,9 @@ function SpreadBlockEditor() {
           {/* Panel content */}
           <div className="flex-1 overflow-hidden">
             {rightTab === 'block' ? (
-              selectedBlockData ? (
+              selectedBlock ? (
                 <BlockConfigPanel
-                  block={selectedBlockData}
+                  block={selectedBlock}
                   fieldDefs={fieldDefs}
                   availableFonts={availableFonts}
                   onUpdate={updateBlockProp}
@@ -799,7 +821,6 @@ function BlockConfigPanel({ block, fieldDefs, availableFonts, onUpdate, onFontSe
                         const token = `[${f.field_key}]`;
                         const newText = currentText.substring(0, start) + token + currentText.substring(end);
                         onUpdate('text_template', newText);
-                        // Restore cursor position after token
                         setTimeout(() => {
                           textarea.focus();
                           textarea.setSelectionRange(start + token.length, start + token.length);
@@ -1034,7 +1055,6 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
     return { field_key: key || '', label: '', type: 'text', required: true, placeholder: '', help_text: '', max_length: '', options: '' };
   }
 
-  // If a quick-define key arrives from parent, open form pre-filled
   useEffect(() => {
     if (defaultKey) {
       setForm(emptyForm(defaultKey));
@@ -1044,7 +1064,6 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
     }
   }, [defaultKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep in sync when parent fieldDefs change (e.g. initial load)
   useEffect(() => {
     setFields(fieldDefs);
   }, [fieldDefs]);

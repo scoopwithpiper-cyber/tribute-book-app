@@ -286,9 +286,16 @@ class PersonalizationProcessor:
                 # Font size in PDF points
                 font_size_pdf = max(6.0, float(block.get("font_size", 24)) * sx)
 
-                # Line height
-                line_height = float(block.get("line_height", 1.2))
-                line_height = max(0.5, min(line_height, 4.0))
+                # Line height conversion:
+                # Editor (Konva/CSS): lineHeight is a multiplier of FONT SIZE
+                # PyMuPDF (fitz): lineheight is a multiplier of FONT'S NATURAL HEIGHT (ascender - descender)
+                # For most fonts, natural height ratio ≈ 1.2 of font size
+                # So to match editor appearance: fitz_lineheight = editor_lineHeight / 1.2
+                editor_line_height = float(block.get("line_height", 1.2))
+                editor_line_height = max(0.5, min(editor_line_height, 4.0))
+                # Convert to fitz lineheight (accounting for font metrics difference)
+                FONT_NATURAL_HEIGHT_RATIO = 1.2  # Most fonts have ascender-descender ≈ 1.2 * fontSize
+                line_height = editor_line_height / FONT_NATURAL_HEIGHT_RATIO
 
                 # Ensure rect height fits at least one line (generous padding so short blocks don't clip)
                 min_single_line_h = font_size_pdf * line_height * 1.5
