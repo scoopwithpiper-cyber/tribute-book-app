@@ -1260,11 +1260,8 @@ async def polar_webhook(request: Request, background_tasks: BackgroundTasks):
                 event_log["sessionToken"] = result.get("sessionToken")
                 await db.webhook_events.insert_one(event_log)
                 
-                # Send personalization link email
-                background_tasks.add_task(
-                    send_personalization_email,
-                    result.get("sessionToken")
-                )
+                # Keep only the branded email sent by webhook_handler/EmailSender.
+                # Do not send the legacy Storybook Vault email here (it caused duplicates).
                 
                 return {
                     "received": True,
