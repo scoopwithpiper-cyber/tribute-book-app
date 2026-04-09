@@ -52,16 +52,40 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 - Added `_render_image_block()` method for actual image insertion
 - Uses PyMuPDF's `page.insert_image()` with proper rect coordinates
 - Resolves image paths from personalization data (filePath, url, uploads)
-- No longer shows file names as text
+- Handles session upload directory structure (/uploads/sessions/{token}/)
+
+### January 2026 - Editor Enhancements
+
+**Editable Position/Dimension Controls**
+- Added editable X, Y position fields in text block config panel
+- Added editable Width, Height dimension fields in text block config panel
+- Controls update block properties in real-time
+
+**Image Block Support**
+- Added "Add Image Block" button in toolbar
+- Created ImageBlock component with 4:3 aspect ratio placeholder
+- Created ImageBlockConfigPanel with:
+  - Image field dropdown selection
+  - Manual field key input
+  - Editable X, Y, Width, Height controls
+  - Quick Size buttons for 4:3 ratios (Small/Medium/Large)
+
+**Image Crop Modal (PersonalizationForm)**
+- Added react-image-crop library for image cropping
+- Implemented crop modal with 4:3 aspect ratio enforcement
+- Crops and uploads image after user confirmation
+- Integrated with existing image upload flow
 
 **Files Modified:**
-- `/app/frontend/src/pages/SpreadBlockEditor.js` - Full rewrite using react-konva
-- `/app/backend/automation/personalization_processor.py` - Line height, letter spacing, textarea, image fixes
+- `/app/frontend/src/pages/SpreadBlockEditor.js` - Full rewrite using react-konva, added image blocks
+- `/app/frontend/src/pages/PersonalizationForm.js` - Added image crop modal
+- `/app/backend/automation/personalization_processor.py` - All PDF generation fixes
 
 **Dependencies Added:**
 - konva@10.2.3
 - react-konva@19.2.3
 - use-image@1.1.4
+- react-image-crop@11.0.10
 
 ## Prioritized Backlog
 
@@ -71,6 +95,8 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 - [x] Letter spacing in PDF output
 - [x] Textarea content rendering
 - [x] Image block rendering
+- [x] Editable X/Y/Width/Height controls
+- [x] Image crop modal with 4:3 ratio
 
 ### P1 (High Priority)
 - [ ] Undo/redo functionality
@@ -83,6 +109,6 @@ Migrate the spread block editor from Fabric.js to Konva.js (react-konva) for bet
 - [ ] Template versioning
 
 ## Next Tasks
-1. Test full personalization flow with the new fixes
-2. Verify letter spacing and line height consistency across different fonts
+1. Test full personalization flow with image blocks
+2. Verify text/image rendering consistency across different templates
 3. Add more text styling options (underline, strikethrough)
