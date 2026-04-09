@@ -334,38 +334,78 @@ class PersonalizationProcessor:
             logger.warning(f"No image data for field '{field_key}' — skipping")
             return
         
+        logger.info(f"Processing image block for field '{field_key}': {image_data}")
+        
         # Handle different image data formats
         image_path = None
+        
+        # Backend root directory for resolving paths
+        backend_root = Path(__file__).parent.parent
+        uploads_dir = backend_root / "uploads"
+        session_uploads_dir = uploads_dir / "sessions"
+        
         if isinstance(image_data, dict):
-            # Could be {"url": "...", "filePath": "...", "display_name": "..."}
+            # Could be {"url": "...", "filename": "...", "display_name": "..."}
+            # Direct filePath if available
             image_path = image_data.get("filePath") or image_data.get("file_path")
-            if not image_path:
-                # Try to resolve from URL
+            
+            if image_path and os.path.exists(image_path):
+                pass  # Use direct path
+            else:
+                # Try to resolve from URL or filename
                 url = image_data.get("url", "")
-                if url.startswith("/api/uploads/"):
-                    # Extract filename and find in uploads directory
-                    filename = url.split("/")[-1]
-                    potential_path = self.personalized_dir.parent / "uploads" / filename
-                    if potential_path.exists():
-                        image_path = str(potential_path)
+                filename = image_data.get("filename", "")
+                
+                # Parse URL to get session token and filename
+                # URL format: /api/uploads/sessions/{token}/{filename}
+                if url.startswith("/api/uploads/sessions/"):
+                    parts = url.replace("/api/uploads/sessions/", "").split("/")
+                    if len(parts) >= 2:
+                        session_token = parts[0]
+                        file_name = parts[1]
+                        potential_path = session_uploads_dir / session_token / file_name
+                        if potential_path.exists():
+                            image_path = str(potential_path)
+                            logger.info(f"Found image at session path: {image_path}")
+                
+                # Try direct uploads folder
+                if not image_path or not os.path.exists(str(image_path)):
+                    if filename:
+                        potential_path = uploads_dir / filename
+                        if potential_path.exists():
+                            image_path = str(potential_path)
+                    elif url.startswith("/api/uploads/"):
+                        filename = url.split("/")[-1]
+                        potential_path = uploads_dir / filename
+                        if potential_path.exists():
+                            image_path = str(potential_path)
+                            
         elif isinstance(image_data, str):
             # Direct path or URL
             if os.path.exists(image_data):
                 image_path = image_data
+            elif image_data.startswith("/api/uploads/sessions/"):
+                parts = image_data.replace("/api/uploads/sessions/", "").split("/")
+                if len(parts) >= 2:
+                    session_token = parts[0]
+                    file_name = parts[1]
+                    potential_path = session_uploads_dir / session_token / file_name
+                    if potential_path.exists():
+                        image_path = str(potential_path)
             elif image_data.startswith("/api/uploads/"):
                 filename = image_data.split("/")[-1]
-                potential_path = self.personalized_dir.parent / "uploads" / filename
+                potential_path = uploads_dir / filename
                 if potential_path.exists():
                     image_path = str(potential_path)
         
-        if not image_path or not os.path.exists(image_path):
-            logger.warning(f"Image file not found for field '{field_key}': {image_path}")
+        if not image_path or not os.path.exists(str(image_path)):
+            logger.warning(f"Image file not found for field '{field_key}': {image_path}, data: {image_data}")
             return
         
         try:
             rect = fitz.Rect(bx, by, bx + bw, by + bh)
-            page.insert_image(rect, filename=image_path)
-            logger.info(f"Inserted image for field '{field_key}' at {rect}")
+            page.insert_image(rect, filename=str(image_path))
+            logger.info(f"Inserted image for field '{field_key}' at {rect} from {image_path}")
         except Exception as e:
             logger.error(f"Failed to insert image for field '{field_key}': {e}")
 

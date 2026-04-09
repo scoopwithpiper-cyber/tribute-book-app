@@ -2,9 +2,11 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   Loader2, CheckCircle, AlertCircle, Upload, X, Image as ImageIcon,
-  Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key
+  Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key, Crop
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ReactCrop from 'react-image-crop';
+import 'react-image-crop/dist/ReactCrop.css';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -15,6 +17,9 @@ const STATUS_MAX_POLLS = 60; // 2 minutes max
 // Brand
 const BRAND_NAME = "Keepsake Gifts";
 const SUPPORT_EMAIL = "orchidsplanner@gmail.com";
+
+// Image crop aspect ratio (4:3)
+const IMAGE_ASPECT_RATIO = 4 / 3;
 
 function PersonalizationForm() {
   const { token } = useParams();
@@ -28,6 +33,15 @@ function PersonalizationForm() {
   const [formData, setFormData] = useState({});
   const [formErrors, setFormErrors] = useState({});
   const [uploadingField, setUploadingField] = useState(null);
+  
+  // Image crop modal state
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [cropFieldKey, setCropFieldKey] = useState(null);
+  const [cropImageSrc, setCropImageSrc] = useState(null);
+  const [crop, setCrop] = useState(null);
+  const [completedCrop, setCompletedCrop] = useState(null);
+  const cropImageRef = useRef(null);
+  const originalFileRef = useRef(null);
   
   // Post-submit polling state
   const [isPollingStatus, setIsPollingStatus] = useState(false);
@@ -159,8 +173,8 @@ function PersonalizationForm() {
     }
   };
   
-  // Handle image upload
-  const handleImageUpload = async (fieldKey, file) => {
+  // Open crop modal when image is selected
+  const handleImageSelect = (fieldKey, file) => {
     if (!file) return;
     
     // Validate file type
@@ -175,12 +189,124 @@ function PersonalizationForm() {
       return;
     }
     
-    setUploadingField(fieldKey);
+    // Store original file reference
+    originalFileRef.current = file;
+    
+    // Create preview URL and open crop modal
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCropImageSrc(reader.result);
+      setCropFieldKey(fieldKey);
+      setCropModalOpen(true);
+      // Initialize crop to center with 4:3 aspect ratio
+      setCrop(null);
+      setCompletedCrop(null);
+    };
+    reader.readAsDataURL(file);
+  };
+  
+  // Handle when image loads in crop modal
+  const onCropImageLoad = useCallback((e) => {
+    cropImageRef.current = e.currentTarget;
+    const { width, height } = e.currentTarget;
+    
+    // Calculate initial crop area (centered, 4:3 aspect ratio)
+    const aspectRatio = IMAGE_ASPECT_RATIO;
+    let cropWidth, cropHeight;
+    
+    if (width / height > aspectRatio) {
+      // Image is wider than 4:3
+      cropHeight = height * 0.9;
+      cropWidth = cropHeight * aspectRatio;
+    } else {
+      // Image is taller than 4:3
+      cropWidth = width * 0.9;
+      cropHeight = cropWidth / aspectRatio;
+    }
+    
+    const initialCrop = {
+      unit: 'px',
+      x: (width - cropWidth) / 2,
+      y: (height - cropHeight) / 2,
+      width: cropWidth,
+      height: cropHeight,
+    };
+    
+    setCrop(initialCrop);
+  }, []);
+  
+  // Create cropped image blob
+  const getCroppedImageBlob = useCallback(() => {
+    return new Promise((resolve, reject) => {
+      if (!cropImageRef.current || !completedCrop) {
+        reject(new Error('No crop data'));
+        return;
+      }
+      
+      const canvas = document.createElement('canvas');
+      const image = cropImageRef.current;
+      const scaleX = image.naturalWidth / image.width;
+      const scaleY = image.naturalHeight / image.height;
+      
+      // Set canvas size to cropped area
+      canvas.width = completedCrop.width * scaleX;
+      canvas.height = completedCrop.height * scaleY;
+      
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Could not get canvas context'));
+        return;
+      }
+      
+      ctx.drawImage(
+        image,
+        completedCrop.x * scaleX,
+        completedCrop.y * scaleY,
+        completedCrop.width * scaleX,
+        completedCrop.height * scaleY,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+      
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error('Failed to create blob'));
+          }
+        },
+        'image/jpeg',
+        0.9
+      );
+    });
+  }, [completedCrop]);
+  
+  // Confirm crop and upload
+  const handleCropConfirm = async () => {
+    if (!completedCrop || !cropFieldKey) {
+      toast.error('Please select a crop area');
+      return;
+    }
+    
+    setUploadingField(cropFieldKey);
     
     try {
+      const croppedBlob = await getCroppedImageBlob();
+      const originalFile = originalFileRef.current;
+      
+      // Create a new file from the cropped blob
+      const croppedFile = new File(
+        [croppedBlob],
+        originalFile.name,
+        { type: 'image/jpeg' }
+      );
+      
       const formDataUpload = new FormData();
-      formDataUpload.append('file', file);
-      formDataUpload.append('field_key', fieldKey);
+      formDataUpload.append('file', croppedFile);
+      formDataUpload.append('field_key', cropFieldKey);
       
       const response = await fetch(
         `${API_URL}/api/personalization/session/${token}/upload-image`,
@@ -200,14 +326,22 @@ function PersonalizationForm() {
       // Store image data in form
       setFormData(prev => ({
         ...prev,
-        [fieldKey]: {
+        [cropFieldKey]: {
           url: result.url,
           filename: result.filename,
-          display_name: file.name
+          display_name: originalFile.name
         }
       }));
       
-      toast.success('Image uploaded successfully!');
+      toast.success('Image cropped and uploaded successfully!');
+      
+      // Close modal and reset
+      setCropModalOpen(false);
+      setCropImageSrc(null);
+      setCropFieldKey(null);
+      setCrop(null);
+      setCompletedCrop(null);
+      originalFileRef.current = null;
       
     } catch (err) {
       console.error('Upload error:', err);
@@ -215,6 +349,21 @@ function PersonalizationForm() {
     } finally {
       setUploadingField(null);
     }
+  };
+  
+  // Cancel crop
+  const handleCropCancel = () => {
+    setCropModalOpen(false);
+    setCropImageSrc(null);
+    setCropFieldKey(null);
+    setCrop(null);
+    setCompletedCrop(null);
+    originalFileRef.current = null;
+  };
+  
+  // Handle image upload (legacy - now redirects to crop)
+  const handleImageUpload = async (fieldKey, file) => {
+    handleImageSelect(fieldKey, file);
   };
   
   // Remove uploaded image
@@ -636,6 +785,81 @@ function PersonalizationForm() {
           </p>
         </div>
       </div>
+      
+      {/* Image Crop Modal */}
+      {cropModalOpen && cropImageSrc && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-2xl overflow-hidden max-w-2xl w-full max-h-[90vh] flex flex-col">
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 bg-gray-50">
+              <div className="flex items-center gap-2">
+                <Crop className="w-5 h-5 text-purple-600" />
+                <h3 className="font-semibold text-gray-900">Crop Image (4:3)</h3>
+              </div>
+              <button
+                onClick={handleCropCancel}
+                className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            {/* Crop Area */}
+            <div className="flex-1 overflow-auto p-4 bg-gray-100 flex items-center justify-center min-h-[300px]">
+              <ReactCrop
+                crop={crop}
+                onChange={(c) => setCrop(c)}
+                onComplete={(c) => setCompletedCrop(c)}
+                aspect={IMAGE_ASPECT_RATIO}
+                className="max-w-full max-h-[60vh]"
+              >
+                <img
+                  src={cropImageSrc}
+                  alt="Crop preview"
+                  onLoad={onCropImageLoad}
+                  className="max-w-full max-h-[60vh] object-contain"
+                  style={{ maxHeight: '60vh' }}
+                />
+              </ReactCrop>
+            </div>
+            
+            {/* Info */}
+            <div className="px-5 py-2 bg-purple-50 border-t border-purple-100">
+              <p className="text-xs text-purple-700 flex items-center gap-1">
+                <ImageIcon size={12} />
+                Drag to position the crop area. Image will be cropped to 4:3 aspect ratio for optimal display.
+              </p>
+            </div>
+            
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-3 px-5 py-3 border-t border-gray-200">
+              <button
+                onClick={handleCropCancel}
+                className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCropConfirm}
+                disabled={!completedCrop || uploadingField}
+                className="flex items-center gap-2 px-5 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {uploadingField ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Uploading...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle size={16} />
+                    Crop & Upload
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

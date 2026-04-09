@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Stage, Layer, Text, Transformer, Rect, Image as KonvaImage } from 'react-konva';
+import { Stage, Layer, Text, Transformer, Rect, Image as KonvaImage, Group } from 'react-konva';
 import useImage from 'use-image';
 import {
   ChevronLeft, Plus, Trash2, Eye, EyeOff, Save, Loader2,
   AlignLeft, AlignCenter, AlignRight, Bold, Italic, Type,
   Layers, MousePointer, Info, X, ZoomIn, Download, RefreshCw,
-  ChevronUp, ChevronDown, Settings
+  ChevronUp, ChevronDown, Settings, Image as ImageIcon
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -110,6 +110,118 @@ function TextBlock({ block, scale, isSelected, onSelect, onChange, isPreview, ap
           anchorSize={8}
           rotateEnabled={true}
           enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right']}
+        />
+      )}
+    </>
+  );
+}
+
+// ── Konva Image Block Component ─────────────────────────────────────────────────
+function ImageBlock({ block, scale, isSelected, onSelect, onChange, isPreview }) {
+  const shapeRef = useRef(null);
+  const transformerRef = useRef(null);
+
+  useEffect(() => {
+    if (isSelected && transformerRef.current && shapeRef.current) {
+      transformerRef.current.nodes([shapeRef.current]);
+      transformerRef.current.getLayer().batchDraw();
+    }
+  }, [isSelected]);
+
+  const handleDragEnd = (e) => {
+    const node = e.target;
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+    });
+  };
+
+  const handleTransformEnd = () => {
+    const node = shapeRef.current;
+    if (!node) return;
+
+    const scaleX = node.scaleX();
+    const scaleY = node.scaleY();
+
+    // Reset scale to 1 and apply to width/height
+    node.scaleX(1);
+    node.scaleY(1);
+
+    const newWidth = Math.max(40, node.width() * scaleX);
+    const newHeight = Math.max(30, node.height() * scaleY);
+
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+      width: Math.round(newWidth / scale),
+      height: Math.round(newHeight / scale),
+      rotation: Math.round(node.rotation() || 0),
+    });
+  };
+
+  // Extract field key from text_template
+  const fieldKey = (block.text_template || '').replace(/[\[\]]/g, '') || 'image';
+
+  return (
+    <>
+      <Group
+        ref={shapeRef}
+        x={(block.x || 0) * scale}
+        y={(block.y || 0) * scale}
+        width={Math.max(40, (block.width || 150) * scale)}
+        height={Math.max(30, (block.height || 112) * scale)}
+        rotation={block.rotation || 0}
+        draggable={!isPreview}
+        onClick={() => onSelect(block)}
+        onTap={() => onSelect(block)}
+        onDragEnd={handleDragEnd}
+        onTransformEnd={handleTransformEnd}
+      >
+        {/* Placeholder rectangle */}
+        <Rect
+          width={Math.max(40, (block.width || 150) * scale)}
+          height={Math.max(30, (block.height || 112) * scale)}
+          fill="#e5e7eb"
+          stroke={isSelected ? "#7c3aed" : "#9ca3af"}
+          strokeWidth={isSelected ? 2 : 1}
+          dash={[5, 5]}
+        />
+        {/* Label */}
+        <Text
+          x={5}
+          y={5}
+          text={`[${fieldKey}]`}
+          fontSize={12 * scale}
+          fontFamily="monospace"
+          fill="#6b7280"
+        />
+        {/* 4:3 indicator */}
+        <Text
+          x={5}
+          y={Math.max(30, (block.height || 112) * scale) - 18 * scale}
+          text="4:3 Image"
+          fontSize={10 * scale}
+          fontFamily="sans-serif"
+          fill="#9ca3af"
+        />
+      </Group>
+      {isSelected && !isPreview && (
+        <Transformer
+          ref={transformerRef}
+          boundBoxFunc={(oldBox, newBox) => {
+            if (newBox.width < 30 || newBox.height < 20) {
+              return oldBox;
+            }
+            return newBox;
+          }}
+          borderStroke="#7c3aed"
+          anchorStroke="#7c3aed"
+          anchorFill="#ffffff"
+          anchorSize={8}
+          rotateEnabled={true}
+          enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
         />
       )}
     </>
@@ -275,6 +387,35 @@ function SpreadBlockEditor() {
       rotation: 0,
       z_index: 1,
       allowed_fields: [],
+    };
+
+    setSpreads(prev => prev.map(s =>
+      s.spread_id === currentSpreadId
+        ? { ...s, blocks: [...(s.blocks || []), block] }
+        : s
+    ));
+    setSelectedBlockId(block.block_id);
+    setRightTab('block');
+  };
+
+  // ── Add Image Block ───────────────────────────────────────────────────────────
+  const addImageBlock = () => {
+    // Default 4:3 aspect ratio for images
+    const imageWidth = 200;
+    const imageHeight = Math.round(imageWidth / (4/3));
+    
+    const block = {
+      spread_id: currentSpreadId,
+      block_id: genId(),
+      type: 'image',
+      x: Math.round(canvasWidth / 2 / scale) - imageWidth / 2,
+      y: Math.round(canvasHeight / 2 / scale) - imageHeight / 2,
+      width: imageWidth,
+      height: imageHeight,
+      text_template: '[image]', // Placeholder for field key
+      allowed_fields: [],
+      rotation: 0,
+      z_index: 1,
     };
 
     setSpreads(prev => prev.map(s =>
@@ -576,6 +717,15 @@ function SpreadBlockEditor() {
               <Plus size={14} />
               Add Text Block
             </button>
+            <button
+              onClick={addImageBlock}
+              disabled={isPreview}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
+              data-testid="add-image-block-btn"
+            >
+              <ImageIcon size={14} />
+              Add Image Block
+            </button>
             {selectedBlockId && !isPreview && (
               <button
                 onClick={deleteSelected}
@@ -623,21 +773,36 @@ function SpreadBlockEditor() {
                   )}
                 </Layer>
                 <Layer>
-                  {/* Text blocks */}
-                  {blocks.map(block => (
-                    block.type === 'text' && (
-                      <TextBlock
-                        key={block.block_id}
-                        block={block}
-                        scale={scale}
-                        isSelected={selectedBlockId === block.block_id}
-                        onSelect={handleSelectBlock}
-                        onChange={handleBlockChange}
-                        isPreview={isPreview}
-                        applyPreviewText={applyPreviewText}
-                      />
-                    )
-                  ))}
+                  {/* Render all blocks (text and image) */}
+                  {blocks.map(block => {
+                    if (block.type === 'text') {
+                      return (
+                        <TextBlock
+                          key={block.block_id}
+                          block={block}
+                          scale={scale}
+                          isSelected={selectedBlockId === block.block_id}
+                          onSelect={handleSelectBlock}
+                          onChange={handleBlockChange}
+                          isPreview={isPreview}
+                          applyPreviewText={applyPreviewText}
+                        />
+                      );
+                    } else if (block.type === 'image') {
+                      return (
+                        <ImageBlock
+                          key={block.block_id}
+                          block={block}
+                          scale={scale}
+                          isSelected={selectedBlockId === block.block_id}
+                          onSelect={handleSelectBlock}
+                          onChange={handleBlockChange}
+                          isPreview={isPreview}
+                        />
+                      );
+                    }
+                    return null;
+                  })}
                 </Layer>
               </Stage>
             </div>
@@ -770,6 +935,21 @@ function EmptyBlockState({ fieldDefs, onSwitchToFields }) {
 
 // ── Block Config Panel ─────────────────────────────────────────────────────────
 function BlockConfigPanel({ block, fieldDefs, availableFonts, onUpdate, onFontSelect, onDelete, onQuickDefine, getTokensInText, isValidToken }) {
+  // If it's an image block, show the image config panel
+  if (block.type === 'image') {
+    return (
+      <ImageBlockConfigPanel
+        block={block}
+        fieldDefs={fieldDefs}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+        onQuickDefine={onQuickDefine}
+        isValidToken={isValidToken}
+      />
+    );
+  }
+  
+  // Text block config panel
   const tokens = getTokensInText(block.text_template || '');
 
   // Build unified font option list: system + custom uploads
@@ -1017,14 +1197,62 @@ function BlockConfigPanel({ block, fieldDefs, availableFonts, onUpdate, onFontSe
           </div>
         </div>
 
-        {/* Position read-only */}
-        <div className="grid grid-cols-2 gap-2">
-          {[['X', block.x || 0], ['Y', block.y || 0]].map(([label, val]) => (
-            <div key={label} className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5">
-              <span className="text-xs text-gray-400">{label}: </span>
-              <span className="text-sm font-mono">{val}</span>
+        {/* Position - Editable X/Y */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Position (px)</label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">X</label>
+              <input
+                type="number"
+                value={block.x || 0}
+                onChange={e => onUpdate('x', Number(e.target.value))}
+                min={0}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 font-mono"
+                data-testid="position-x-input"
+              />
             </div>
-          ))}
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">Y</label>
+              <input
+                type="number"
+                value={block.y || 0}
+                onChange={e => onUpdate('y', Number(e.target.value))}
+                min={0}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 font-mono"
+                data-testid="position-y-input"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Dimensions - Width/Height */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Dimensions (px)</label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">Width</label>
+              <input
+                type="number"
+                value={block.width || 200}
+                onChange={e => onUpdate('width', Number(e.target.value))}
+                min={40}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 font-mono"
+                data-testid="width-input"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">Height</label>
+              <input
+                type="number"
+                value={block.height || 50}
+                onChange={e => onUpdate('height', Number(e.target.value))}
+                min={20}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 font-mono"
+                data-testid="height-input"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1374,6 +1602,203 @@ function PreviewModal({ dataUrl, spreadId, onClose, onRefresh }) {
             Sample values from field placeholders are shown. Actual customer values will be used when generating the storybook.
           </p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Image Block Config Panel ─────────────────────────────────────────────────────
+function ImageBlockConfigPanel({ block, fieldDefs, onUpdate, onDelete, onQuickDefine, isValidToken }) {
+  // Extract field key from text_template
+  const fieldKey = (block.text_template || '').replace(/[\[\]]/g, '') || '';
+  
+  // Get image fields from fieldDefs
+  const imageFields = fieldDefs.filter(f => f.type === 'image');
+  
+  const handleFieldSelect = (newFieldKey) => {
+    onUpdate('text_template', `[${newFieldKey}]`);
+    onUpdate('allowed_fields', [newFieldKey]);
+  };
+  
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+        
+        {/* Block Type Indicator */}
+        <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg border border-blue-200">
+          <ImageIcon size={18} className="text-blue-600" />
+          <div>
+            <p className="text-sm font-semibold text-blue-800">Image Block</p>
+            <p className="text-xs text-blue-600">4:3 aspect ratio recommended</p>
+          </div>
+        </div>
+        
+        {/* Field Key Selection */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+            Image Field
+          </label>
+          {imageFields.length > 0 ? (
+            <select
+              value={fieldKey}
+              onChange={e => handleFieldSelect(e.target.value)}
+              className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 bg-white"
+              data-testid="image-field-select"
+            >
+              <option value="">-- Select image field --</option>
+              {imageFields.map(f => (
+                <option key={f.field_key} value={f.field_key}>
+                  {f.label} [{f.field_key}]
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+              <p className="text-xs text-amber-700">
+                No image fields defined. Add an image field in the Fields tab first.
+              </p>
+              <button
+                onClick={() => onQuickDefine('photo')}
+                className="mt-2 text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1"
+              >
+                <Plus size={12} />
+                Create image field
+              </button>
+            </div>
+          )}
+          
+          {fieldKey && !isValidToken(fieldKey) && (
+            <p className="text-xs text-amber-600 mt-1.5 flex items-center gap-1">
+              <Info size={11} />
+              Field "[{fieldKey}]" not defined yet
+              <button
+                onClick={() => onQuickDefine(fieldKey)}
+                className="text-blue-600 hover:underline ml-1"
+              >
+                Define it
+              </button>
+            </p>
+          )}
+        </div>
+        
+        {/* Manual Field Key Input */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+            Or enter field key manually
+          </label>
+          <input
+            type="text"
+            value={fieldKey}
+            onChange={e => {
+              const key = e.target.value.replace(/[^a-z0-9_]/gi, '').toLowerCase();
+              onUpdate('text_template', key ? `[${key}]` : '');
+              onUpdate('allowed_fields', key ? [key] : []);
+            }}
+            placeholder="e.g., child_photo"
+            className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+            data-testid="image-field-key-input"
+          />
+        </div>
+
+        {/* Position - Editable X/Y */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Position (px)</label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">X</label>
+              <input
+                type="number"
+                value={block.x || 0}
+                onChange={e => onUpdate('x', Number(e.target.value))}
+                min={0}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                data-testid="image-position-x-input"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">Y</label>
+              <input
+                type="number"
+                value={block.y || 0}
+                onChange={e => onUpdate('y', Number(e.target.value))}
+                min={0}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                data-testid="image-position-y-input"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Dimensions - Width/Height */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Dimensions (px)</label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">Width</label>
+              <input
+                type="number"
+                value={block.width || 150}
+                onChange={e => onUpdate('width', Number(e.target.value))}
+                min={40}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                data-testid="image-width-input"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-0.5 block">Height</label>
+              <input
+                type="number"
+                value={block.height || 112}
+                onChange={e => onUpdate('height', Number(e.target.value))}
+                min={30}
+                className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                data-testid="image-height-input"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400 mt-1">
+            Recommended: 4:3 ratio (e.g., 200×150, 300×225)
+          </p>
+        </div>
+        
+        {/* 4:3 Quick Set */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Quick Size (4:3)</label>
+          <div className="flex gap-2">
+            {[
+              { w: 150, h: 112, label: 'Small' },
+              { w: 200, h: 150, label: 'Medium' },
+              { w: 300, h: 225, label: 'Large' },
+            ].map(({ w, h, label }) => (
+              <button
+                key={label}
+                onClick={() => {
+                  onUpdate('width', w);
+                  onUpdate('height', h);
+                }}
+                className={`flex-1 py-2 text-xs rounded-lg border transition-colors ${
+                  block.width === w && block.height === h
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300'
+                }`}
+              >
+                {label}<br/><span className="text-[10px]">{w}×{h}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div className="px-4 py-3 border-t border-gray-100">
+        <button
+          onClick={onDelete}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-red-50 text-red-600 rounded-lg text-sm hover:bg-red-100 border border-red-200 transition-colors"
+          data-testid="delete-image-block-btn"
+        >
+          <Trash2 size={13} />
+          Delete Image Block
+        </button>
       </div>
     </div>
   );
