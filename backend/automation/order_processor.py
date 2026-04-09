@@ -4,8 +4,10 @@ from typing import Dict, Optional
 import logging
 import traceback
 import uuid
+import os
 
 from automation.pdf_filler import PDFFiller
+from storage_service import storage
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +118,7 @@ class OrderProcessor:
         snapshot = {
             "productSlug": template["productSlug"],
             "basePdfPath": template["basePdfPath"],
+            "basePdfStorageKey": template.get("basePdfStorageKey"),
             "title": template["title"],
             "fieldMappings": template.get("fieldMappings", []),
             "pageCount": template["pageCount"],
@@ -162,7 +165,17 @@ class OrderProcessor:
         # Get template snapshot
         snapshot = order["templateSnapshot"]
         template_pdf_path = snapshot["basePdfPath"]
+        template_storage_key = snapshot.get("basePdfStorageKey") or storage.build_key("templates", f"{order.get('templateId')}.pdf")
         field_mappings = snapshot["fieldMappings"]
+
+        if (not template_pdf_path or not os.path.exists(template_pdf_path)) and template_storage_key:
+            restored = storage.get_bytes(template_storage_key)
+            if restored:
+                target_path = Path(template_pdf_path) if template_pdf_path else (self.templates_dir / Path(template_storage_key).name)
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                target_path.write_bytes(restored)
+                template_pdf_path = str(target_path)
+                await self.add_log(order_id, "processing", "Restored template PDF from object storage")
         
         # Get customer data
         customer_data = order["customerData"]

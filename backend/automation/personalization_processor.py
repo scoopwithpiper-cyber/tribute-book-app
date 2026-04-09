@@ -19,6 +19,7 @@ import fitz  # PyMuPDF
 
 from automation.pdf_filler import PDFFiller
 from automation.personalization_session import PersonalizationSessionManager
+from storage_service import storage
 
 logger = logging.getLogger(__name__)
 
@@ -132,9 +133,19 @@ class PersonalizationProcessor:
         - Handles all combinations; preserves backward compatibility.
         """
         template_pdf_path = snapshot.get("basePdfPath")
+        template_storage_key = snapshot.get("basePdfStorageKey") or storage.build_key("templates", f"{session.get('template_id')}.pdf")
         field_mappings = snapshot.get("fieldMappings", [])
         spread_blocks = snapshot.get("spread_blocks", [])
         orientation = snapshot.get("orientation", "landscape")
+
+        if (not template_pdf_path or not os.path.exists(template_pdf_path)) and template_storage_key:
+            restored = storage.get_bytes(template_storage_key)
+            if restored:
+                target_path = Path(template_pdf_path) if template_pdf_path else (self.templates_dir / Path(template_storage_key).name)
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                target_path.write_bytes(restored)
+                template_pdf_path = str(target_path)
+                logger.info(f"Restored template PDF from object storage: {template_storage_key}")
 
         # Build customer_data for legacy field-mapping filler
         customer_data = {
@@ -234,10 +245,20 @@ class PersonalizationProcessor:
         try:
             fonts = await self.db.assets.find({"type": "font"}, {"_id": 0}).to_list(100)
             for f in fonts:
-                if f.get("id") and f.get("filePath"):
-                    font_id_lookup[f["id"]] = f["filePath"]
-                if f.get("name") and f.get("filePath"):
-                    font_name_lookup[f["name"].lower()] = f["filePath"]
+                font_path = f.get("filePath")
+                if (not font_path or not Path(font_path).exists()) and f.get("storageKey"):
+                    font_blob = storage.get_bytes(f["storageKey"])
+                    if font_blob:
+                        restored_path = Path(__file__).parent.parent / "assets" / "fonts" / f.get("filename", f"{f.get('id', 'font')}.ttf")
+                        restored_path.parent.mkdir(parents=True, exist_ok=True)
+                        restored_path.write_bytes(font_blob)
+                        font_path = str(restored_path)
+                if not font_path:
+                    continue
+                if f.get("id") and font_path:
+                    font_id_lookup[f["id"]] = font_path
+                if f.get("name") and font_path:
+                    font_name_lookup[f["name"].lower()] = font_path
         except Exception as e:
             logger.warning(f"Could not fetch custom fonts from DB: {e}")
 

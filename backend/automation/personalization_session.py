@@ -93,6 +93,7 @@ class PersonalizationSessionManager:
         snapshot = TemplateSnapshot(
             productSlug=template["productSlug"],
             basePdfPath=template["basePdfPath"],
+            basePdfStorageKey=template.get("basePdfStorageKey"),
             title=template["title"],
             fieldMappings=template.get("fieldMappings", []),
             field_definitions=field_definitions,
