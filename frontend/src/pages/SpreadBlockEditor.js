@@ -29,6 +29,25 @@ function TextBlock({ block, scale, isSelected, onSelect, onChange, isPreview, ap
     ? applyPreviewText(block.text_template || '')
     : (block.text_template || 'New text block');
 
+  // Auto-adjust height based on text content
+  useEffect(() => {
+    if (shapeRef.current && !isPreview) {
+      const node = shapeRef.current;
+      // Get the actual text height after wrapping
+      const textHeight = node.textHeight || node.height();
+      const currentBlockHeight = (block.height || 50) * scale;
+      
+      // If text height exceeds current block height, update block height
+      if (textHeight > currentBlockHeight + 5) {
+        const newHeight = Math.ceil(textHeight / scale) + 10; // Add padding
+        onChange({
+          ...block,
+          height: newHeight,
+        });
+      }
+    }
+  }, [displayText, block.font_size, block.line_height, block.letter_spacing, block.width, scale]);
+
   useEffect(() => {
     if (isSelected && transformerRef.current && shapeRef.current) {
       transformerRef.current.nodes([shapeRef.current]);
@@ -57,7 +76,9 @@ function TextBlock({ block, scale, isSelected, onSelect, onChange, isPreview, ap
     node.scaleY(1);
 
     const newWidth = Math.max(40, node.width() * scaleX);
-    const newHeight = Math.max(20, node.height() * scaleY);
+    // Get actual text height for auto-height
+    const textHeight = node.textHeight || (node.height() * scaleY);
+    const newHeight = Math.max(20, textHeight);
 
     onChange({
       ...block,
@@ -76,7 +97,6 @@ function TextBlock({ block, scale, isSelected, onSelect, onChange, isPreview, ap
         x={(block.x || 0) * scale}
         y={(block.y || 0) * scale}
         width={Math.max(40, (block.width || 200) * scale)}
-        height={(block.height || 50) * scale}
         text={displayText}
         fontSize={Math.max(8, Math.round((block.font_size || 24) * scale))}
         fontFamily={block.font_family || 'Helvetica'}

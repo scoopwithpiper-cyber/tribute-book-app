@@ -487,11 +487,6 @@ class PersonalizationProcessor:
         letter_spacing_permille = float(block.get("letter_spacing", 0))
         letter_spacing_pts = (letter_spacing_permille / 1000.0) * font_size_pdf
 
-        # Ensure rect height fits content
-        min_single_line_h = font_size_pdf * line_height * 1.5
-        bh = max(bh_raw, min_single_line_h)
-        rect = fitz.Rect(bx, by, bx + bw, by + bh)
-
         # Color
         color = self._hex_to_rgb(block.get("color", "#000000"))
 
@@ -516,6 +511,17 @@ class PersonalizationProcessor:
             candidate = font_name_lookup[font_family.lower()]
             if Path(candidate).exists():
                 font_file = candidate
+
+        # Calculate auto-adjusted height based on text content
+        # First, estimate the number of lines needed
+        estimated_height = self._calculate_text_height(
+            text, bw, font_size_pdf, line_height, letter_spacing_pts, 
+            font_file, font_family, block
+        )
+        
+        # Use the larger of: estimated height or original block height
+        bh = max(bh_raw, estimated_height)
+        rect = fitz.Rect(bx, by, bx + bw, by + bh)
 
         # Use TextWriter for letter spacing support, fallback to insert_textbox
         if letter_spacing_pts != 0:
@@ -710,6 +716,109 @@ class PersonalizationProcessor:
                 insert_kwargs["fontname"] = self._get_fitz_fontname(font_family, block)
             
             page.insert_textbox(rect, text, **insert_kwargs)
+
+    # ------------------------------------------------------------------
+    # Text Height Calculation
+    # ------------------------------------------------------------------
+    
+    def _calculate_text_height(
+        self,
+        text: str,
+        width: float,
+        font_size: float,
+        line_height: float,
+        letter_spacing: float,
+        font_file: Optional[str],
+        font_family: str,
+        block: Dict
+    ) -> float:
+        """
+        Calculate the required height for text to fit within the given width.
+        Text will wrap within the width, and height is auto-calculated.
+        """
+        try:
+            # Create a font object
+            if font_file and Path(font_file).exists():
+                font = fitz.Font(fontfile=font_file)
+            else:
+                fontname = self._get_fitz_fontname(font_family, block)
+                font = fitz.Font(fontname)
+            
+            # Calculate available width
+            available_width = width
+            
+            # Helper function to calculate text width with letter spacing
+            def calc_text_width(txt):
+                total_width = 0
+                for i, char in enumerate(txt):
+                    total_width += font.text_length(char, fontsize=font_size)
+                    if i < len(txt) - 1:
+                        total_width += letter_spacing
+                return total_width
+            
+            # Word wrap the text and count lines
+            def count_wrapped_lines(input_text):
+                line_count = 0
+                paragraphs = input_text.split('\n')
+                
+                for paragraph in paragraphs:
+                    if not paragraph.strip():
+                        line_count += 1
+                        continue
+                    
+                    words = paragraph.split(' ')
+                    current_line = ''
+                    
+                    for word in words:
+                        if not current_line:
+                            test_line = word
+                        else:
+                            test_line = current_line + ' ' + word
+                        
+                        test_width = calc_text_width(test_line)
+                        
+                        if test_width <= available_width:
+                            current_line = test_line
+                        else:
+                            if current_line:
+                                line_count += 1
+                            current_line = word
+                            
+                            # Check if single word is too long
+                            if calc_text_width(word) > available_width:
+                                # Word needs to be broken
+                                chars = list(word)
+                                partial = ''
+                                for char in chars:
+                                    test_partial = partial + char
+                                    if calc_text_width(test_partial) <= available_width:
+                                        partial = test_partial
+                                    else:
+                                        if partial:
+                                            line_count += 1
+                                        partial = char
+                                current_line = partial
+                    
+                    if current_line:
+                        line_count += 1
+                
+                return max(1, line_count)
+            
+            # Count lines
+            num_lines = count_wrapped_lines(text)
+            
+            # Calculate total height: lines * (font_size * line_height) + padding
+            line_spacing = font_size * line_height
+            total_height = num_lines * line_spacing + font_size * 0.5  # Add padding
+            
+            return total_height
+            
+        except Exception as e:
+            logger.warning(f"Failed to calculate text height: {e}")
+            # Fallback: estimate based on text length
+            chars_per_line = max(1, int(width / (font_size * 0.6)))
+            estimated_lines = max(1, len(text) // chars_per_line + 1)
+            return estimated_lines * font_size * line_height + font_size
 
     # ------------------------------------------------------------------
     # Font Helpers
