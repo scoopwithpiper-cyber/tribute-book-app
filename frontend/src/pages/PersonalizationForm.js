@@ -50,6 +50,7 @@ function PersonalizationForm() {
   
   // Store submitted data for success page display
   const [submittedData, setSubmittedData] = useState(null);
+  const statusAnchorRef = useRef(null);
   
   // Load session data
   useEffect(() => {
@@ -159,6 +160,13 @@ function PersonalizationForm() {
       clearTimeout(timer);
     };
   }, [isPollingStatus, pollStatus]);
+
+  // Auto-scroll to status area after submit so users see progress immediately.
+  useEffect(() => {
+    if ((isPollingStatus || generationComplete) && statusAnchorRef.current) {
+      statusAnchorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [isPollingStatus, generationComplete]);
   
   // Handle text input changes
   const handleInputChange = (fieldKey, value) => {
@@ -558,6 +566,7 @@ function PersonalizationForm() {
         
         {/* Form Card */}
         <div className="bg-white rounded-2xl shadow-xl overflow-hidden">
+          <div ref={statusAnchorRef} />
           {/* No Fields Error State */}
           {hasNoFields && !isLocked && (
             <div className="bg-yellow-50 border-b border-yellow-100 px-6 py-6">
