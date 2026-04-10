@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import List, Dict
 import logging
+from urllib.request import urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,11 @@ class PDFFiller:
     def _is_font_fallback_enabled() -> bool:
         raw = os.getenv("PDF_ENABLE_FONT_FALLBACK", "true").strip().lower()
         return raw not in ("0", "false", "no", "off")
+
+    @staticmethod
+    def _is_emoji_image_fallback_enabled() -> bool:
+        raw = os.getenv("PDF_ENABLE_EMOJI_IMAGE_FALLBACK", "false").strip().lower()
+        return raw in ("1", "true", "yes", "on")
 
     @staticmethod
     async def fill_pdf_fields(
@@ -189,7 +195,23 @@ class PDFFiller:
             # can transparently fall back without changing normal behavior.
             current_x = x
             for char in text:
+                if PDFFiller._is_emoji_image_fallback_enabled() and PDFFiller._is_emoji_char(char):
+                    emoji_bytes = PDFFiller._get_emoji_image_bytes(char)
+                    if emoji_bytes:
+                        emoji_w = font_size * 1.05
+                        emoji_h = font_size * 1.05
+                        emoji_y0 = y - (font_size * 0.85)
+                        emoji_rect = fitz.Rect(current_x, emoji_y0, current_x + emoji_w, emoji_y0 + emoji_h)
+                        try:
+                            page.insert_image(emoji_rect, stream=emoji_bytes)
+                            current_x += emoji_w
+                            continue
+                        except Exception:
+                            pass
+
                 chosen_font = PDFFiller._pick_font_for_char(char, primary_font, fallback_fonts)
+                if chosen_font is None:
+                    continue
                 writer.append(
                     pos=(current_x, y),
                     text=char,
@@ -234,7 +256,10 @@ class PDFFiller:
     def _pick_font_for_char(char: str, primary_font, fallback_fonts):
         if not PDFFiller._is_font_fallback_enabled():
             return primary_font
-        if char in ("\n", "\r", "\t"):
+        # Skip control / emoji formatting code points that commonly render as tofu.
+        if char in ("\n", "\r", "\t", "\ufe0f", "\ufe0e", "\u200d"):
+            return None
+        if ord(char) < 32:
             return primary_font
         try:
             if primary_font.text_length(char, fontsize=12) > 0:
@@ -247,7 +272,33 @@ class PDFFiller:
                     return fb
             except Exception:
                 continue
-        return primary_font
+        return None
+
+    @staticmethod
+    def _is_emoji_char(ch: str) -> bool:
+        cp = ord(ch)
+        return (
+            0x1F300 <= cp <= 0x1FAFF or
+            0x2600 <= cp <= 0x27BF or
+            cp in (0x2764, 0x263A)
+        )
+
+    @staticmethod
+    def _get_emoji_image_bytes(ch: str):
+        code = f"{ord(ch):x}"
+        urls = [
+            f"https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/{code}.png",
+            f"https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/{code}.png",
+        ]
+        for url in urls:
+            try:
+                with urlopen(url, timeout=4) as resp:
+                    data = resp.read()
+                    if data:
+                        return data
+            except Exception:
+                continue
+        return None
     
     @staticmethod
     async def validate_pdf_fillable(pdf_path: str) -> bool:

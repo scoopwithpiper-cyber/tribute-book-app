@@ -35,6 +35,8 @@ class PersonalizationProcessor:
         self.session_manager = PersonalizationSessionManager(db)
         self._fallback_fonts_cache = None
         self._font_fallback_enabled = self._is_font_fallback_enabled()
+        self._emoji_image_fallback_enabled = self._is_emoji_image_fallback_enabled()
+        self._emoji_image_cache: Dict[str, Optional[bytes]] = {}
     
     async def process_session(
         self,
@@ -638,6 +640,8 @@ class PersonalizationProcessor:
                 width = 0
                 for i, char in enumerate(txt):
                     font_for_char = self._pick_font_for_char(char, primary_font, fallback_fonts)
+                    if font_for_char is None:
+                        continue
                     width += font_for_char.text_length(char, fontsize=font_size)
                     if i < len(txt) - 1:
                         width += letter_spacing
@@ -731,7 +735,24 @@ class PersonalizationProcessor:
                 for i, char in enumerate(line):
                     if current_x >= rect.x1:
                         break  # Stop if we exceed the rect width
+
+                    if self._emoji_image_fallback_enabled and self._is_emoji_char(char):
+                        emoji_bytes = self._get_emoji_image_bytes(char)
+                        if emoji_bytes:
+                            emoji_w = font_size * 1.05
+                            emoji_h = font_size * 1.05
+                            emoji_y0 = y_pos - (font_size * 0.85)
+                            emoji_rect = fitz.Rect(current_x, emoji_y0, current_x + emoji_w, emoji_y0 + emoji_h)
+                            try:
+                                page.insert_image(emoji_rect, stream=emoji_bytes)
+                                current_x += emoji_w + letter_spacing
+                                continue
+                            except Exception:
+                                pass
+
                     font_for_char = self._pick_font_for_char(char, primary_font, fallback_fonts)
+                    if font_for_char is None:
+                        continue
                     
                     tw.append(
                         (current_x, y_pos),
@@ -794,6 +815,8 @@ class PersonalizationProcessor:
                 total_width = 0
                 for i, char in enumerate(txt):
                     font_for_char = self._pick_font_for_char(char, primary_font, fallback_fonts)
+                    if font_for_char is None:
+                        continue
                     total_width += font_for_char.text_length(char, fontsize=font_size)
                     if i < len(txt) - 1:
                         total_width += letter_spacing
@@ -906,6 +929,15 @@ class PersonalizationProcessor:
         raw = os.getenv("PDF_ENABLE_FONT_FALLBACK", "true").strip().lower()
         return raw not in ("0", "false", "no", "off")
 
+    @staticmethod
+    def _is_emoji_image_fallback_enabled() -> bool:
+        """
+        Optional Phase-1 fallback: render emoji as color images.
+        Default OFF so existing deployments remain unchanged.
+        """
+        raw = os.getenv("PDF_ENABLE_EMOJI_IMAGE_FALLBACK", "false").strip().lower()
+        return raw in ("1", "true", "yes", "on")
+
     def _load_fallback_fonts(self) -> List:
         """
         Load unicode/emoji fallback fonts once per processor instance.
@@ -959,11 +991,16 @@ class PersonalizationProcessor:
         return fonts
 
     def _pick_font_for_char(self, char: str, primary_font, fallback_fonts: List):
-        """Return first font that can render char; default to primary."""
+        """Return first renderable font for char, or None for non-renderable format chars."""
         if not self._font_fallback_enabled:
             return primary_font
 
-        if char in ("\n", "\r", "\t"):
+        # Skip control / emoji formatting code points that often become tofu boxes in PDFs.
+        # FE0F (emoji variation selector), FE0E (text variation selector), ZWJ.
+        if char in ("\n", "\r", "\t", "\ufe0f", "\ufe0e", "\u200d"):
+            return None
+
+        if ord(char) < 32:
             return primary_font
 
         try:
@@ -978,7 +1015,8 @@ class PersonalizationProcessor:
                     return fb
             except Exception:
                 continue
-        return primary_font
+        # Do not force unsupported glyphs into primary font (causes tofu/squares).
+        return None
 
     def _text_needs_fallback(self, text: str, font_file: Optional[str], font_family: str, block: Dict) -> bool:
         """Fast check to preserve existing insert_textbox path when possible."""
@@ -989,6 +1027,8 @@ class PersonalizationProcessor:
             primary = self._build_primary_font(font_file, font_family, block)
             fallback_fonts = self._load_fallback_fonts()
             for ch in text:
+                if self._emoji_image_fallback_enabled and self._is_emoji_char(ch):
+                    return True
                 if ch in ("\n", "\r", "\t", " "):
                     continue
                 chosen = self._pick_font_for_char(ch, primary, fallback_fonts)
@@ -1039,6 +1079,42 @@ class PersonalizationProcessor:
             result = result.replace(f"[{placeholder}]", value_str)
         
         return result
+
+    # ------------------------------------------------------------------
+    # Emoji image fallback helpers (Phase 1)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _is_emoji_char(ch: str) -> bool:
+        cp = ord(ch)
+        return (
+            0x1F300 <= cp <= 0x1FAFF or
+            0x2600 <= cp <= 0x27BF or
+            cp in (0x2764, 0x263A)
+        )
+
+    def _get_emoji_image_bytes(self, ch: str) -> Optional[bytes]:
+        if ch in self._emoji_image_cache:
+            return self._emoji_image_cache[ch]
+
+        code = f"{ord(ch):x}"
+        urls = [
+            f"https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/{code}.png",
+            f"https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/{code}.png",
+        ]
+
+        for url in urls:
+            try:
+                with urlopen(url, timeout=4) as resp:
+                    data = resp.read()
+                    if data:
+                        self._emoji_image_cache[ch] = data
+                        return data
+            except Exception:
+                continue
+
+        self._emoji_image_cache[ch] = None
+        return None
     
     async def _generate_flipbook(
         self,
