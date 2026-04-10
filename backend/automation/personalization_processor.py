@@ -34,6 +34,7 @@ class PersonalizationProcessor:
         self.pdf_filler = PDFFiller()
         self.session_manager = PersonalizationSessionManager(db)
         self._fallback_fonts_cache = None
+        self._font_fallback_enabled = self._is_font_fallback_enabled()
     
     async def process_session(
         self,
@@ -896,11 +897,23 @@ class PersonalizationProcessor:
             return fitz.Font(fontfile=font_file)
         return fitz.Font(self._get_fitz_fontname(font_family, block))
 
+    @staticmethod
+    def _is_font_fallback_enabled() -> bool:
+        """
+        Runtime toggle for unicode/emoji font fallback.
+        Default ON to preserve current committed behavior.
+        """
+        raw = os.getenv("PDF_ENABLE_FONT_FALLBACK", "true").strip().lower()
+        return raw not in ("0", "false", "no", "off")
+
     def _load_fallback_fonts(self) -> List:
         """
         Load unicode/emoji fallback fonts once per processor instance.
         This is additive and non-breaking: if files are missing, flow remains unchanged.
         """
+        if not self._font_fallback_enabled:
+            return []
+
         if self._fallback_fonts_cache is not None:
             return self._fallback_fonts_cache
 
@@ -947,6 +960,9 @@ class PersonalizationProcessor:
 
     def _pick_font_for_char(self, char: str, primary_font, fallback_fonts: List):
         """Return first font that can render char; default to primary."""
+        if not self._font_fallback_enabled:
+            return primary_font
+
         if char in ("\n", "\r", "\t"):
             return primary_font
 
@@ -966,6 +982,9 @@ class PersonalizationProcessor:
 
     def _text_needs_fallback(self, text: str, font_file: Optional[str], font_family: str, block: Dict) -> bool:
         """Fast check to preserve existing insert_textbox path when possible."""
+        if not self._font_fallback_enabled:
+            return False
+
         try:
             primary = self._build_primary_font(font_file, font_family, block)
             fallback_fonts = self._load_fallback_fonts()

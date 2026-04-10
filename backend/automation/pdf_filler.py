@@ -1,4 +1,5 @@
 import fitz  # PyMuPDF
+import os
 from pathlib import Path
 from typing import List, Dict
 import logging
@@ -11,6 +12,11 @@ FONTS_DIR = Path(__file__).parent.parent / "fonts"
 class PDFFiller:
     """Handles filling PDF form fields with customer data using custom fonts"""
     
+    @staticmethod
+    def _is_font_fallback_enabled() -> bool:
+        raw = os.getenv("PDF_ENABLE_FONT_FALLBACK", "true").strip().lower()
+        return raw not in ("0", "false", "no", "off")
+
     @staticmethod
     async def fill_pdf_fields(
         template_path: str,
@@ -169,7 +175,7 @@ class PDFFiller:
             
             # Load the custom font and fallback stack for unsupported glyphs.
             primary_font = fitz.Font(fontfile=font_path)
-            fallback_fonts = PDFFiller._load_fallback_fonts()
+            fallback_fonts = PDFFiller._load_fallback_fonts() if PDFFiller._is_font_fallback_enabled() else []
             
             # Calculate text position (left-aligned, vertically centered)
             # The rect coordinates are in PDF space
@@ -226,6 +232,8 @@ class PDFFiller:
 
     @staticmethod
     def _pick_font_for_char(char: str, primary_font, fallback_fonts):
+        if not PDFFiller._is_font_fallback_enabled():
+            return primary_font
         if char in ("\n", "\r", "\t"):
             return primary_font
         try:
