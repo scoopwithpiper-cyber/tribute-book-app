@@ -33,6 +33,7 @@ class PersonalizationProcessor:
         self.personalized_dir = personalized_dir
         self.pdf_filler = PDFFiller()
         self.session_manager = PersonalizationSessionManager(db)
+        self._fallback_fonts_cache = None
     
     async def process_session(
         self,
@@ -566,8 +567,11 @@ class PersonalizationProcessor:
         bh = max(bh_raw, estimated_height)
         rect = fitz.Rect(bx, by, bx + bw, by + bh)
 
-        # Use TextWriter for letter spacing support, fallback to insert_textbox
-        if letter_spacing_pts != 0:
+        # Use TextWriter path when:
+        # - explicit letter spacing is requested, or
+        # - text contains glyphs unsupported by the primary font (fallback needed).
+        needs_unicode_fallback = self._text_needs_fallback(text, font_file, font_family, block)
+        if letter_spacing_pts != 0 or needs_unicode_fallback:
             self._insert_text_with_letter_spacing(
                 page, rect, text, font_size_pdf, color, align,
                 line_height, letter_spacing_pts, font_file, font_family, block
@@ -621,12 +625,8 @@ class PersonalizationProcessor:
         Falls back to regular insert_textbox if spacing causes issues.
         """
         try:
-            # Create a font object
-            if font_file and Path(font_file).exists():
-                font = fitz.Font(fontfile=font_file)
-            else:
-                fontname = self._get_fitz_fontname(font_family, block)
-                font = fitz.Font(fontname)
+            primary_font = self._build_primary_font(font_file, font_family, block)
+            fallback_fonts = self._load_fallback_fonts()
 
             # Calculate available width and line spacing
             available_width = rect.width
@@ -636,7 +636,8 @@ class PersonalizationProcessor:
             def calc_text_width(txt):
                 width = 0
                 for i, char in enumerate(txt):
-                    width += font.text_length(char, fontsize=font_size)
+                    font_for_char = self._pick_font_for_char(char, primary_font, fallback_fonts)
+                    width += font_for_char.text_length(char, fontsize=font_size)
                     if i < len(txt) - 1:
                         width += letter_spacing
                 return width
@@ -729,14 +730,15 @@ class PersonalizationProcessor:
                 for i, char in enumerate(line):
                     if current_x >= rect.x1:
                         break  # Stop if we exceed the rect width
+                    font_for_char = self._pick_font_for_char(char, primary_font, fallback_fonts)
                     
                     tw.append(
                         (current_x, y_pos),
                         char,
-                        font=font,
+                        font=font_for_char,
                         fontsize=font_size
                     )
-                    char_width = font.text_length(char, fontsize=font_size)
+                    char_width = font_for_char.text_length(char, fontsize=font_size)
                     current_x += char_width + letter_spacing
                 
                 # Write to page
@@ -780,12 +782,8 @@ class PersonalizationProcessor:
         Text will wrap within the width, and height is auto-calculated.
         """
         try:
-            # Create a font object
-            if font_file and Path(font_file).exists():
-                font = fitz.Font(fontfile=font_file)
-            else:
-                fontname = self._get_fitz_fontname(font_family, block)
-                font = fitz.Font(fontname)
+            primary_font = self._build_primary_font(font_file, font_family, block)
+            fallback_fonts = self._load_fallback_fonts()
             
             # Calculate available width
             available_width = width
@@ -794,7 +792,8 @@ class PersonalizationProcessor:
             def calc_text_width(txt):
                 total_width = 0
                 for i, char in enumerate(txt):
-                    total_width += font.text_length(char, fontsize=font_size)
+                    font_for_char = self._pick_font_for_char(char, primary_font, fallback_fonts)
+                    total_width += font_for_char.text_length(char, fontsize=font_size)
                     if i < len(txt) - 1:
                         total_width += letter_spacing
                 return total_width
@@ -890,6 +889,96 @@ class PersonalizationProcessor:
             return ("cobi" if bold and italic else "cobo" if bold else "coit" if italic else "cour")
         # Default
         return ("hebi" if bold and italic else "hebo" if bold else "heit" if italic else "helv")
+
+    def _build_primary_font(self, font_file: Optional[str], font_family: str, block: Dict):
+        """Create the preferred font for rendering a text block."""
+        if font_file and Path(font_file).exists():
+            return fitz.Font(fontfile=font_file)
+        return fitz.Font(self._get_fitz_fontname(font_family, block))
+
+    def _load_fallback_fonts(self) -> List:
+        """
+        Load unicode/emoji fallback fonts once per processor instance.
+        This is additive and non-breaking: if files are missing, flow remains unchanged.
+        """
+        if self._fallback_fonts_cache is not None:
+            return self._fallback_fonts_cache
+
+        fonts: List = []
+
+        # Optional env override for explicit deployments.
+        env_paths = os.getenv("PDF_FALLBACK_FONT_PATHS", "")
+        candidates = [p.strip() for p in env_paths.split(";") if p.strip()]
+
+        # Safe defaults under backend/fonts.
+        default_dir = Path(__file__).parent.parent / "fonts"
+        candidates.extend([
+            str(default_dir / "NotoSans-Regular.ttf"),
+            str(default_dir / "NotoSansSymbols-Regular.ttf"),
+            str(default_dir / "NotoEmoji-Regular.ttf"),
+            str(default_dir / "NotoColorEmoji.ttf"),
+        ])
+
+        # De-duplicate while preserving order.
+        seen = set()
+        unique_candidates = []
+        for path in candidates:
+            if path not in seen:
+                seen.add(path)
+                unique_candidates.append(path)
+
+        for path in unique_candidates:
+            try:
+                p = Path(path)
+                if p.exists():
+                    fonts.append(fitz.Font(fontfile=str(p)))
+                    logger.info(f"Loaded PDF fallback font: {p.name}")
+            except Exception as e:
+                logger.warning(f"Could not load fallback font '{path}': {e}")
+
+        # Always keep built-in Helvetica as a final fallback baseline.
+        try:
+            fonts.append(fitz.Font("helv"))
+        except Exception:
+            pass
+
+        self._fallback_fonts_cache = fonts
+        return fonts
+
+    def _pick_font_for_char(self, char: str, primary_font, fallback_fonts: List):
+        """Return first font that can render char; default to primary."""
+        if char in ("\n", "\r", "\t"):
+            return primary_font
+
+        try:
+            if primary_font.text_length(char, fontsize=12) > 0:
+                return primary_font
+        except Exception:
+            pass
+
+        for fb in fallback_fonts:
+            try:
+                if fb.text_length(char, fontsize=12) > 0:
+                    return fb
+            except Exception:
+                continue
+        return primary_font
+
+    def _text_needs_fallback(self, text: str, font_file: Optional[str], font_family: str, block: Dict) -> bool:
+        """Fast check to preserve existing insert_textbox path when possible."""
+        try:
+            primary = self._build_primary_font(font_file, font_family, block)
+            fallback_fonts = self._load_fallback_fonts()
+            for ch in text:
+                if ch in ("\n", "\r", "\t", " "):
+                    continue
+                chosen = self._pick_font_for_char(ch, primary, fallback_fonts)
+                if chosen is not primary:
+                    return True
+            return False
+        except Exception:
+            # If uncertain, keep prior safer path (no forced fallback mode).
+            return False
     
     def _apply_placeholders(self, text_template: str, personalization_data: Dict) -> str:
         """

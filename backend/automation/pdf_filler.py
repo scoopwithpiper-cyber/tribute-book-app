@@ -1,5 +1,4 @@
 import fitz  # PyMuPDF
-import os
 from pathlib import Path
 from typing import List, Dict
 import logging
@@ -168,8 +167,9 @@ class PDFFiller:
             # Create a text writer for precise font control
             writer = fitz.TextWriter(page.rect)
             
-            # Load the custom font
-            font = fitz.Font(fontfile=font_path)
+            # Load the custom font and fallback stack for unsupported glyphs.
+            primary_font = fitz.Font(fontfile=font_path)
+            fallback_fonts = PDFFiller._load_fallback_fonts()
             
             # Calculate text position (left-aligned, vertically centered)
             # The rect coordinates are in PDF space
@@ -179,13 +179,18 @@ class PDFFiller:
             text_height = font_size * 0.75  # Approximate text height
             y = rect.y0 + (rect.height + text_height) / 2
             
-            # Add text to writer
-            writer.append(
-                pos=(x, y),
-                text=text,
-                font=font,
-                fontsize=font_size
-            )
+            # Draw text char-by-char so unsupported glyphs (emoji/special chars)
+            # can transparently fall back without changing normal behavior.
+            current_x = x
+            for char in text:
+                chosen_font = PDFFiller._pick_font_for_char(char, primary_font, fallback_fonts)
+                writer.append(
+                    pos=(current_x, y),
+                    text=char,
+                    font=chosen_font,
+                    fontsize=font_size
+                )
+                current_x += chosen_font.text_length(char, fontsize=font_size)
             
             # Write the text directly to the page - NO background rectangle
             # The form field widget will be deleted afterwards to remove its background
@@ -196,6 +201,45 @@ class PDFFiller:
         except Exception as e:
             logger.error(f"Custom font fill failed for field '{field_name}': {str(e)}")
             return False
+
+    @staticmethod
+    def _load_fallback_fonts():
+        fonts = []
+        default_dir = FONTS_DIR
+        candidates = [
+            default_dir / "NotoSans-Regular.ttf",
+            default_dir / "NotoSansSymbols-Regular.ttf",
+            default_dir / "NotoEmoji-Regular.ttf",
+            default_dir / "NotoColorEmoji.ttf",
+        ]
+        for path in candidates:
+            try:
+                if path.exists():
+                    fonts.append(fitz.Font(fontfile=str(path)))
+            except Exception:
+                continue
+        try:
+            fonts.append(fitz.Font("helv"))
+        except Exception:
+            pass
+        return fonts
+
+    @staticmethod
+    def _pick_font_for_char(char: str, primary_font, fallback_fonts):
+        if char in ("\n", "\r", "\t"):
+            return primary_font
+        try:
+            if primary_font.text_length(char, fontsize=12) > 0:
+                return primary_font
+        except Exception:
+            pass
+        for fb in fallback_fonts:
+            try:
+                if fb.text_length(char, fontsize=12) > 0:
+                    return fb
+            except Exception:
+                continue
+        return primary_font
     
     @staticmethod
     async def validate_pdf_fillable(pdf_path: str) -> bool:
