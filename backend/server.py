@@ -2163,7 +2163,11 @@ async def update_storybook(storybook_id: str, update: StorybookUpdate):
 
 @api_router.delete("/storybooks/{storybook_id}")
 async def delete_storybook(storybook_id: str):
-    # Delete files
+    storybook = await db.storybooks.find_one({"id": storybook_id}, {"_id": 0})
+    if not storybook:
+        raise HTTPException(status_code=404, detail="Storybook not found")
+
+    # Delete local files
     pdf_path = UPLOAD_DIR / f"{storybook_id}.pdf"
     spread_dir = SPREADS_DIR / storybook_id
     
@@ -2171,18 +2175,22 @@ async def delete_storybook(storybook_id: str):
         pdf_path.unlink()
     if spread_dir.exists():
         shutil.rmtree(spread_dir)
+
+    # Delete object-storage files deterministically (avoid long loops/timeouts)
     storage.delete(storage.build_key("uploads", f"{storybook_id}.pdf"))
-    # Best-effort delete of common spread filenames
-    for i in range(0, 400):
-        deleted_any = storage.delete(storage.build_key("spreads", storybook_id, f"spread_{i}.webp"))
-        storage.delete(storage.build_key("spreads", storybook_id, f"spread_{i}.jpg"))
-        if not deleted_any and i > 10:
-            break
-    
-    result = await db.storybooks.delete_one({"id": storybook_id})
-    
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Storybook not found")
+    for spread_url in storybook.get("spreads", []):
+        if not isinstance(spread_url, str):
+            continue
+        filename = spread_url.rsplit("/", 1)[-1]
+        if filename:
+            storage.delete(storage.build_key("spreads", storybook_id, filename))
+            # Also delete alternate extension variant if present
+            if filename.endswith(".webp"):
+                storage.delete(storage.build_key("spreads", storybook_id, filename[:-5] + ".jpg"))
+            elif filename.endswith(".jpg"):
+                storage.delete(storage.build_key("spreads", storybook_id, filename[:-4] + ".webp"))
+
+    await db.storybooks.delete_one({"id": storybook_id})
     
     return {"message": "Storybook deleted"}
 
