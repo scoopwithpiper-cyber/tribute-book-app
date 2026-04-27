@@ -13,6 +13,18 @@ import { toast } from 'sonner';
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 const CANVAS_MAX_WIDTH = 780;
 const FIELD_TYPES = ['text', 'textarea', 'image', 'date', 'select'];
+const STORYBOOK_PASSWORD_FIELD = {
+  field_key: 'view_password',
+  label: 'Password for your storybook link',
+  type: 'password',
+  required: false,
+  placeholder: 'Optional',
+  help_text: 'Leave blank if you want the storybook link to open without a password.',
+  max_length: 50,
+  options: [],
+  validation_regex: null,
+  is_system_field: true
+};
 const SYSTEM_FONTS = [
   'Helvetica', 'Arial', 'Times New Roman', 'Courier New', 'Georgia',
   'Verdana', 'Trebuchet MS', 'Impact', 'Garamond', 'Palatino Linotype',
@@ -1303,6 +1315,16 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
     return { field_key: key || '', label: '', type: 'text', required: true, placeholder: '', help_text: '', max_length: '', options: '' };
   }
 
+  const hasPasswordField = fields.some((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
+  const userFields = fields.filter((f) => !(f.is_system_field || f.field_key === STORYBOOK_PASSWORD_FIELD.field_key));
+  const mergeFields = (nextUserFields, includePassword = hasPasswordField) => {
+    const merged = [...nextUserFields];
+    if (includePassword) {
+      merged.push(STORYBOOK_PASSWORD_FIELD);
+    }
+    return merged;
+  };
+
   useEffect(() => {
     if (defaultKey) {
       setForm(emptyForm(defaultKey));
@@ -1317,7 +1339,7 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   }, [fieldDefs]);
 
   const openEdit = (idx) => {
-    const f = fields[idx];
+    const f = userFields[idx];
     setForm({ ...f, max_length: f.max_length ? String(f.max_length) : '', options: (f.options || []).join(', ') });
     setEditIdx(idx);
     setShowForm(true);
@@ -1342,19 +1364,20 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
 
     let updated;
     if (editIdx !== null) {
-      updated = fields.map((f, i) => i === editIdx ? newField : f);
+      updated = userFields.map((f, i) => i === editIdx ? newField : f);
     } else {
-      if (fields.some(f => f.field_key === newField.field_key)) {
+      if (userFields.some(f => f.field_key === newField.field_key)) {
         toast.error(`Key "${newField.field_key}" already exists`);
         return;
       }
-      updated = [...fields, newField];
+      updated = [...userFields, newField];
     }
 
     setSaving(true);
     try {
-      await onSave(updated);
-      setFields(updated);
+      const merged = mergeFields(updated);
+      await onSave(merged);
+      setFields(merged);
       setShowForm(false);
       setEditIdx(null);
     } finally {
@@ -1363,18 +1386,26 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   };
 
   const deleteField = async (idx) => {
-    const updated = fields.filter((_, i) => i !== idx);
-    await onSave(updated);
-    setFields(updated);
+    const updated = userFields.filter((_, i) => i !== idx);
+    const merged = mergeFields(updated);
+    await onSave(merged);
+    setFields(merged);
   };
 
   const moveField = (idx, dir) => {
-    const arr = [...fields];
+    const arr = [...userFields];
     const t = idx + dir;
     if (t < 0 || t >= arr.length) return;
     [arr[idx], arr[t]] = [arr[t], arr[idx]];
-    setFields(arr);
-    onSave(arr);
+    const merged = mergeFields(arr);
+    setFields(merged);
+    onSave(merged);
+  };
+
+  const togglePasswordField = async (enabled) => {
+    const merged = mergeFields(userFields, enabled);
+    setFields(merged);
+    await onSave(merged);
   };
 
   return (
@@ -1388,7 +1419,24 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
 
         {/* Field list */}
         <div className="px-3 pt-3 space-y-1.5">
-          {fields.map((field, idx) => (
+          <div className="p-2.5 bg-gray-50 border border-gray-200 rounded-lg">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasPasswordField}
+                onChange={e => togglePasswordField(e.target.checked)}
+                className="w-3.5 h-3.5 mt-0.5 text-purple-600 rounded"
+              />
+              <div>
+                <p className="text-xs font-medium text-gray-700">Show storybook password field</p>
+                <p className="text-xs text-gray-500">
+                  Enable optional password input on personalization form.
+                </p>
+              </div>
+            </label>
+          </div>
+
+          {userFields.map((field, idx) => (
             <div
               key={field.field_key}
               className="flex items-start gap-1.5 p-2.5 bg-gray-50 border border-gray-200 rounded-lg"
@@ -1399,7 +1447,7 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
                 <button onClick={() => moveField(idx, -1)} disabled={idx === 0} className="text-gray-300 hover:text-gray-500 disabled:opacity-20 p-0.5">
                   <ChevronUp size={12} />
                 </button>
-                <button onClick={() => moveField(idx, fields.length - 1)} disabled={idx === fields.length - 1} className="text-gray-300 hover:text-gray-500 disabled:opacity-20 p-0.5">
+                <button onClick={() => moveField(idx, 1)} disabled={idx === userFields.length - 1} className="text-gray-300 hover:text-gray-500 disabled:opacity-20 p-0.5">
                   <ChevronDown size={12} />
                 </button>
               </div>
@@ -1427,7 +1475,7 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
             </div>
           ))}
 
-          {fields.length === 0 && !showForm && (
+          {userFields.length === 0 && !showForm && (
             <div className="text-center py-6 text-gray-400">
               <Layers size={24} className="mx-auto mb-2 text-gray-300" />
               <p className="text-xs">No fields defined yet</p>

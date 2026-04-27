@@ -13,13 +13,14 @@ class FieldDefinition(BaseModel):
     """Defines a customer input field for personalization"""
     field_key: str                    # Unique key: dad_name, son_name, message, etc.
     label: str                        # Display label: "Father's Name"
-    type: str = "text"                # text | textarea | image | date | select
+    type: str = "text"                # text | textarea | image | date | select | password
     required: bool = True
     placeholder: str = ""
     help_text: str = ""
     options: List[str] = []           # For select type
     max_length: Optional[int] = None
     validation_regex: Optional[str] = None
+    is_system_field: bool = False
 
 
 class SpreadBlock(BaseModel):

@@ -21,20 +21,6 @@ logger = logging.getLogger(__name__)
 # Session expiry in days
 SESSION_EXPIRY_DAYS = int(os.getenv("SESSION_EXPIRY_DAYS", "30"))
 
-# Built-in system field: optional password for storybook access
-SYSTEM_PASSWORD_FIELD = {
-    "field_key": "view_password",
-    "label": "Password for your storybook link",
-    "type": "password",
-    "required": False,
-    "placeholder": "Optional",
-    "help_text": "Leave blank if you want the storybook link to open without a password.",
-    "max_length": 50,
-    "options": [],
-    "validation_regex": None,
-    "is_system_field": True
-}
-
 
 class PersonalizationSessionManager:
     """Manages personalization sessions for multi-field templates"""
@@ -81,15 +67,10 @@ class PersonalizationSessionManager:
                 "is_existing": True
             }
         
-        # Get field definitions and inject system password field
+        # Get field definitions from template (no automatic system field injection)
         field_definitions = list(template.get("field_definitions", []))
-        
-        # Inject built-in optional password field if not already present
-        has_password_field = any(f.get("field_key") == "view_password" for f in field_definitions)
-        if not has_password_field:
-            field_definitions.append(SYSTEM_PASSWORD_FIELD)
-        
-        # Create template snapshot with injected fields
+
+        # Create template snapshot with configured fields only
         snapshot = TemplateSnapshot(
             productSlug=template["productSlug"],
             basePdfPath=template["basePdfPath"],

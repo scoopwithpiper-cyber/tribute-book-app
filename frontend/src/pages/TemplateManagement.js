@@ -966,9 +966,7 @@ function UploadModal({ fileName, onSubmit, onClose }) {
 
 // ── Field Definitions Editor ──────────────────────────────────────────────────
 const FIELD_TYPES = ['text', 'textarea', 'image', 'date', 'select'];
-
-// Built-in system password field (shown in preview but not editable)
-const SYSTEM_PASSWORD_FIELD = {
+const STORYBOOK_PASSWORD_FIELD = {
   field_key: 'view_password',
   label: 'Password for your storybook link',
   type: 'password',
@@ -997,6 +995,25 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
     };
   }
 
+  const hasPasswordField = fieldDefinitions.some(
+    (f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key
+  );
+  const userFieldDefinitions = fieldDefinitions.filter(
+    (f) => !(f.is_system_field || f.field_key === STORYBOOK_PASSWORD_FIELD.field_key)
+  );
+
+  const mergeFields = (userFields, includePassword = hasPasswordField) => {
+    const merged = [...userFields];
+    if (includePassword) {
+      merged.push(STORYBOOK_PASSWORD_FIELD);
+    }
+    return merged;
+  };
+
+  const setPasswordEnabled = (enabled) => {
+    onChange(mergeFields(userFieldDefinitions, enabled));
+  };
+
   const openAdd = () => {
     setForm(newFieldForm());
     setEditIndex(null);
@@ -1004,7 +1021,7 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
   };
 
   const openEdit = (idx) => {
-    const f = fieldDefinitions[idx];
+    const f = userFieldDefinitions[idx];
     setForm({
       ...f,
       max_length: f.max_length ? String(f.max_length) : '',
@@ -1042,31 +1059,31 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
     };
 
     if (editIndex !== null) {
-      const updated = [...fieldDefinitions];
+      const updated = [...userFieldDefinitions];
       updated[editIndex] = newField;
-      onChange(updated);
+      onChange(mergeFields(updated));
     } else {
       // Check duplicate key
-      if (fieldDefinitions.some(f => f.field_key === newField.field_key)) {
+      if (userFieldDefinitions.some(f => f.field_key === newField.field_key)) {
         toast.error(`Field key "${newField.field_key}" already exists`);
         return;
       }
-      onChange([...fieldDefinitions, newField]);
+      onChange(mergeFields([...userFieldDefinitions, newField]));
     }
 
     setShowAddForm(false);
   };
 
   const deleteField = (idx) => {
-    onChange(fieldDefinitions.filter((_, i) => i !== idx));
+    onChange(mergeFields(userFieldDefinitions.filter((_, i) => i !== idx)));
   };
 
   const moveField = (idx, dir) => {
-    const arr = [...fieldDefinitions];
+    const arr = [...userFieldDefinitions];
     const target = idx + dir;
     if (target < 0 || target >= arr.length) return;
     [arr[idx], arr[target]] = [arr[target], arr[idx]];
-    onChange(arr);
+    onChange(mergeFields(arr));
   };
 
   // Check field usage in spread blocks
@@ -1090,7 +1107,7 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
       }
     });
     
-    const definedKeys = new Set(fieldDefinitions.map(f => f.field_key));
+    const definedKeys = new Set(userFieldDefinitions.map(f => f.field_key));
     return Array.from(allPlaceholders).filter(p => !definedKeys.has(p));
   };
 
@@ -1127,9 +1144,27 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
         )}
 
       {/* Field List */}
-      {fieldDefinitions.length > 0 ? (
+      <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hasPasswordField}
+            onChange={e => setPasswordEnabled(e.target.checked)}
+            className="w-4 h-4 mt-0.5 text-purple-600 rounded"
+            data-testid="toggle-storybook-password-field"
+          />
+          <div>
+            <p className="text-sm font-medium text-gray-700">Show storybook password field</p>
+            <p className="text-xs text-gray-500">
+              When enabled, customers will see an optional password field in personalization form.
+            </p>
+          </div>
+        </label>
+      </div>
+
+      {userFieldDefinitions.length > 0 ? (
         <div className="space-y-2">
-          {fieldDefinitions.map((field, idx) => (
+          {userFieldDefinitions.map((field, idx) => (
             <div
               key={field.field_key}
               className="flex items-center gap-3 p-3 bg-gray-50 border border-gray-200 rounded-lg"
@@ -1146,7 +1181,7 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
                 </button>
                 <button
                   onClick={() => moveField(idx, 1)}
-                  disabled={idx === fieldDefinitions.length - 1}
+                  disabled={idx === userFieldDefinitions.length - 1}
                   className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30"
                 >
                   <ChevronDown size={14} />
@@ -1358,7 +1393,7 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
         {showPreview && (
           <div className="border-2 border-gray-200 rounded-xl bg-gray-50 p-4">
             <div className="bg-white rounded-lg shadow-sm p-6 space-y-4">
-              {fieldDefinitions.length === 0 ? (
+              {userFieldDefinitions.length === 0 && !hasPasswordField ? (
                 <div className="text-center py-8 text-gray-400">
                   <Eye size={32} className="mx-auto mb-2 opacity-50" />
                   <p className="text-sm">Add fields to see preview</p>
@@ -1366,15 +1401,17 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
               ) : (
                 <>
                   {/* User-defined fields preview */}
-                  {fieldDefinitions.map(field => (
+                  {userFieldDefinitions.map(field => (
                     <FormFieldPreview key={field.field_key} field={field} />
                   ))}
-                  
-                  {/* System password field (always shown) */}
-                  <div className="border-t border-gray-100 pt-4 mt-4">
-                    <p className="text-xs text-gray-400 mb-3">System Fields (auto-added)</p>
-                    <FormFieldPreview field={SYSTEM_PASSWORD_FIELD} />
-                  </div>
+
+                  {/* Optional storybook password field */}
+                  {hasPasswordField && (
+                    <div className="border-t border-gray-100 pt-4 mt-4">
+                      <p className="text-xs text-gray-400 mb-3">Optional Storybook Access</p>
+                      <FormFieldPreview field={STORYBOOK_PASSWORD_FIELD} />
+                    </div>
+                  )}
                 </>
               )}
             </div>

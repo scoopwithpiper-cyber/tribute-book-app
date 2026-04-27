@@ -537,9 +537,8 @@ function PersonalizationForm() {
   const isLocked = session?.form_locked || session?.status === 'submitted' || session?.status === 'completed' || session?.status === 'processing';
   const fieldDefinitions = session?.field_definitions || [];
   
-  // Check if there are no fields configured
-  const hasNoFields = fieldDefinitions.length === 0 || 
-    fieldDefinitions.every(f => f.is_system_field);
+  // Check if there are no fields configured at all
+  const hasNoFields = fieldDefinitions.length === 0;
   
   // Separate user fields and system fields
   const userFields = fieldDefinitions.filter(f => !f.is_system_field);
