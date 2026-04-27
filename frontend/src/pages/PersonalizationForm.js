@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   Loader2, CheckCircle, AlertCircle, Upload, X, Image as ImageIcon,
-  Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key, Crop
+  Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key, Crop, Play, Pause
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactCrop from 'react-image-crop';
@@ -373,6 +373,61 @@ function PersonalizationForm() {
   const handleImageUpload = async (fieldKey, file) => {
     handleImageSelect(fieldKey, file);
   };
+
+  const handleAudioUpload = async (fieldKey, file) => {
+    if (!file) return;
+
+    const allowed = [
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/wav',
+      'audio/x-wav',
+      'audio/mp4',
+      'audio/x-m4a'
+    ];
+    if (!allowed.includes(file.type)) {
+      toast.error('Please upload MP3, M4A, or WAV audio');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('Audio must be 15MB or less');
+      return;
+    }
+
+    setUploadingField(fieldKey);
+    try {
+      const formDataUpload = new FormData();
+      formDataUpload.append('file', file);
+      formDataUpload.append('field_key', fieldKey);
+
+      const response = await fetch(
+        `${API_URL}/api/personalization/session/${token}/upload-audio`,
+        { method: 'POST', body: formDataUpload }
+      );
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Upload failed');
+      }
+
+      const result = await response.json();
+      setFormData(prev => ({
+        ...prev,
+        [fieldKey]: {
+          url: result.url,
+          filename: result.filename,
+          display_name: file.name,
+          size: file.size,
+          content_type: file.type
+        }
+      }));
+      toast.success('Audio uploaded successfully!');
+    } catch (err) {
+      toast.error(err.message || 'Failed to upload audio');
+    } finally {
+      setUploadingField(null);
+    }
+  };
   
   // Remove uploaded image
   const handleRemoveImage = (fieldKey) => {
@@ -397,7 +452,7 @@ function PersonalizationForm() {
       }
       
       if (field.required) {
-        if (field.type === 'image') {
+        if (field.type === 'image' || field.type === 'audio') {
           if (!value || !value.url) {
             errors[field.field_key] = `${field.label} is required`;
           }
@@ -729,7 +784,13 @@ function PersonalizationForm() {
                   disabled={isLocked}
                   uploading={uploadingField === field.field_key}
                   onChange={(value) => handleInputChange(field.field_key, value)}
-                  onUpload={(file) => handleImageUpload(field.field_key, file)}
+                  onUpload={(file) => {
+                    if (field.type === 'audio') {
+                      handleAudioUpload(field.field_key, file);
+                    } else {
+                      handleImageUpload(field.field_key, file);
+                    }
+                  }}
                   onRemoveImage={() => handleRemoveImage(field.field_key)}
                   token={token}
                 />
@@ -748,7 +809,13 @@ function PersonalizationForm() {
                       disabled={isLocked}
                       uploading={uploadingField === field.field_key}
                       onChange={(value) => handleInputChange(field.field_key, value)}
-                      onUpload={(file) => handleImageUpload(field.field_key, file)}
+                      onUpload={(file) => {
+                        if (field.type === 'audio') {
+                          handleAudioUpload(field.field_key, file);
+                        } else {
+                          handleImageUpload(field.field_key, file);
+                        }
+                      }}
                       onRemoveImage={() => handleRemoveImage(field.field_key)}
                       token={token}
                     />
@@ -878,7 +945,9 @@ function FieldInput({
   onChange, onUpload, onRemoveImage, token 
 }) {
   const fileInputRef = useRef(null);
+  const audioRef = useRef(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
   
   const baseInputClass = `w-full px-4 py-3 border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 ${
     error ? 'border-red-300 bg-red-50' : 'border-gray-200'
@@ -1101,6 +1170,96 @@ function FieldInput({
         {field.help_text && !error && (
           <p className="text-xs text-gray-400 mt-2">{field.help_text}</p>
         )}
+        {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
+      </div>
+    );
+  }
+
+  // Audio upload
+  if (field.type === 'audio') {
+    const audioUrl = value?.url ? `${API_URL}${value.url}` : null;
+
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-2">
+          {field.label}
+          {field.required && <span className="text-red-500 ml-1">*</span>}
+        </label>
+
+        {!audioUrl && !disabled && (
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors ${
+              error ? 'border-red-300 bg-red-50' : 'border-gray-200 hover:border-purple-300 hover:bg-purple-50'
+            }`}
+          >
+            {uploading ? (
+              <Loader2 className="w-10 h-10 text-purple-600 mx-auto mb-2 animate-spin" />
+            ) : (
+              <Upload className="w-10 h-10 text-gray-400 mx-auto mb-2" />
+            )}
+            <p className="text-sm text-gray-600">
+              {uploading ? 'Uploading...' : 'Click to upload audio'}
+            </p>
+            <p className="text-xs text-gray-400 mt-1">
+              MP3, M4A, or WAV, max 15MB
+            </p>
+          </div>
+        )}
+
+        {audioUrl && (
+          <div className="rounded-lg border border-gray-200 p-4 bg-gray-50">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!audioRef.current) return;
+                  if (isPlaying) {
+                    audioRef.current.pause();
+                    setIsPlaying(false);
+                  } else {
+                    audioRef.current.play();
+                    setIsPlaying(true);
+                  }
+                }}
+                className="p-2 rounded-full bg-purple-100 text-purple-700 hover:bg-purple-200 transition-colors"
+              >
+                {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+              </button>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-700 truncate">
+                  {value?.display_name || 'Voice note'}
+                </p>
+              </div>
+              {!disabled && (
+                <button
+                  type="button"
+                  onClick={onRemoveImage}
+                  className="ml-auto p-1.5 bg-red-500 text-white rounded-full hover:bg-red-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <audio
+              ref={audioRef}
+              src={audioUrl}
+              onEnded={() => setIsPlaying(false)}
+              className="hidden"
+            />
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,.mp3,.wav,.m4a"
+          onChange={(e) => onUpload(e.target.files?.[0])}
+          className="hidden"
+          disabled={disabled || uploading}
+          data-testid={`field-${field.field_key}`}
+        />
+
         {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
       </div>
     );

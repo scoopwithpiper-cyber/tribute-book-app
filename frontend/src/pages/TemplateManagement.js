@@ -351,7 +351,9 @@ function TemplateCard({ template, onStatusChange, onDelete, onViewDetails, getSt
 
 function FieldMapperModal({ template, onClose }) {
   const [fieldMappings, setFieldMappings] = useState(template.fieldMappings || []);
-  const [fieldDefinitions, setFieldDefinitions] = useState(template.field_definitions || []);
+  const [fieldDefinitions, setFieldDefinitions] = useState(
+    (template.field_definitions || []).map(normalizeSystemField)
+  );
   const [stylingDefaults, setStylingDefaults] = useState(template.stylingDefaults || {
     fontId: null,
     fontName: null,
@@ -965,15 +967,34 @@ function UploadModal({ fileName, onSubmit, onClose }) {
 }
 
 // ── Field Definitions Editor ──────────────────────────────────────────────────
-const FIELD_TYPES = ['text', 'textarea', 'image', 'date', 'select'];
+const FIELD_TYPES = ['text', 'textarea', 'image', 'audio', 'date', 'select'];
 const STORYBOOK_PASSWORD_FIELD = {
   field_key: 'view_password',
   label: 'Password for your storybook link',
   type: 'password',
-  required: false,
-  placeholder: 'Optional',
-  help_text: 'Leave blank if you want the storybook link to open without a password.',
+  required: true,
+  placeholder: '',
+  help_text: '',
   is_system_field: true
+};
+const STORYBOOK_VOICE_NOTE_FIELD = {
+  field_key: 'voice_note',
+  label: 'Voice note',
+  type: 'audio',
+  required: true,
+  placeholder: '',
+  help_text: '',
+  is_system_field: true
+};
+const normalizeSystemField = (field) => {
+  if (!field) return field;
+  if (field.field_key === STORYBOOK_PASSWORD_FIELD.field_key) {
+    return { ...STORYBOOK_PASSWORD_FIELD };
+  }
+  if (field.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key) {
+    return { ...STORYBOOK_VOICE_NOTE_FIELD };
+  }
+  return field;
 };
 
 function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] }) {
@@ -995,23 +1016,36 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
     };
   }
 
-  const hasPasswordField = fieldDefinitions.some(
-    (f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key
-  );
+  const hasPasswordField = fieldDefinitions.some((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
+  const hasVoiceNoteField = fieldDefinitions.some((f) => f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key);
   const userFieldDefinitions = fieldDefinitions.filter(
-    (f) => !(f.is_system_field || f.field_key === STORYBOOK_PASSWORD_FIELD.field_key)
+    (f) => !(
+      f.is_system_field ||
+      f.field_key === STORYBOOK_PASSWORD_FIELD.field_key ||
+      f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key
+    )
   );
 
-  const mergeFields = (userFields, includePassword = hasPasswordField) => {
+  const mergeFields = (
+    userFields,
+    includePassword = hasPasswordField,
+    includeVoiceNote = hasVoiceNoteField
+  ) => {
     const merged = [...userFields];
     if (includePassword) {
       merged.push(STORYBOOK_PASSWORD_FIELD);
+    }
+    if (includeVoiceNote) {
+      merged.push(STORYBOOK_VOICE_NOTE_FIELD);
     }
     return merged;
   };
 
   const setPasswordEnabled = (enabled) => {
     onChange(mergeFields(userFieldDefinitions, enabled));
+  };
+  const setVoiceNoteEnabled = (enabled) => {
+    onChange(mergeFields(userFieldDefinitions, hasPasswordField, enabled));
   };
 
   const openAdd = () => {
@@ -1107,7 +1141,7 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
       }
     });
     
-    const definedKeys = new Set(userFieldDefinitions.map(f => f.field_key));
+    const definedKeys = new Set(fieldDefinitions.map(f => f.field_key));
     return Array.from(allPlaceholders).filter(p => !definedKeys.has(p));
   };
 
@@ -1158,6 +1192,20 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
             <p className="text-xs text-gray-500">
               When enabled, customers will see an optional password field in personalization form.
             </p>
+          </div>
+        </label>
+      </div>
+      <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hasVoiceNoteField}
+            onChange={e => setVoiceNoteEnabled(e.target.checked)}
+            className="w-4 h-4 mt-0.5 text-purple-600 rounded"
+            data-testid="toggle-storybook-voice-note-field"
+          />
+          <div>
+            <p className="text-sm font-medium text-gray-700">Show voice note field</p>
           </div>
         </label>
       </div>
@@ -1393,7 +1441,7 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
         {showPreview && (
           <div className="border-2 border-gray-200 rounded-xl bg-gray-50 p-4">
             <div className="bg-white rounded-lg shadow-sm p-6 space-y-4">
-              {userFieldDefinitions.length === 0 && !hasPasswordField ? (
+              {userFieldDefinitions.length === 0 && !hasPasswordField && !hasVoiceNoteField ? (
                 <div className="text-center py-8 text-gray-400">
                   <Eye size={32} className="mx-auto mb-2 opacity-50" />
                   <p className="text-sm">Add fields to see preview</p>
@@ -1408,8 +1456,14 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
                   {/* Optional storybook password field */}
                   {hasPasswordField && (
                     <div className="border-t border-gray-100 pt-4 mt-4">
-                      <p className="text-xs text-gray-400 mb-3">Optional Storybook Access</p>
+                      <p className="text-xs text-gray-400 mb-3">Storybook Access</p>
                       <FormFieldPreview field={STORYBOOK_PASSWORD_FIELD} />
+                    </div>
+                  )}
+                  {hasVoiceNoteField && (
+                    <div className="border-t border-gray-100 pt-4 mt-4">
+                      <p className="text-xs text-gray-400 mb-3">Voice Note</p>
+                      <FormFieldPreview field={STORYBOOK_VOICE_NOTE_FIELD} />
                     </div>
                   )}
                 </>
@@ -1439,7 +1493,7 @@ function FormFieldPreview({ field }) {
         )}
       </label>
       
-      {field.type === 'text' || field.type === 'password' && (
+      {(field.type === 'text' || field.type === 'password') && (
         <input
           type={field.type}
           placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}`}
@@ -1478,6 +1532,13 @@ function FormFieldPreview({ field }) {
         <div className="border-2 border-dashed border-gray-200 rounded-lg p-4 text-center bg-gray-50">
           <Upload size={20} className="mx-auto text-gray-300 mb-1" />
           <p className="text-xs text-gray-400">Click to upload image</p>
+        </div>
+      )}
+
+      {field.type === 'audio' && (
+        <div className="border-2 border-dashed border-gray-200 rounded-lg p-4 text-center bg-gray-50">
+          <Upload size={20} className="mx-auto text-gray-300 mb-1" />
+          <p className="text-xs text-gray-400">Click to upload audio</p>
         </div>
       )}
       

@@ -76,6 +76,8 @@ TEMPLATE_SPREADS_DIR.mkdir(exist_ok=True, parents=True)
 # Max image upload size (5MB)
 MAX_IMAGE_UPLOAD_SIZE = 5 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/jpg"}
+MAX_AUDIO_UPLOAD_SIZE = 15 * 1024 * 1024
+ALLOWED_AUDIO_TYPES = {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a"}
 
 
 def _serve_local_or_storage(
@@ -141,6 +143,9 @@ class StorybookSettings(BaseModel):
     defaultSound: str = "Sound 2"
     soundVolume: float = 0.7
     perSpreadSoundMap: Dict[str, Dict[str, str]] = {}
+    voiceNoteEnabled: bool = False
+    voiceNoteUrl: Optional[str] = None
+    voiceNoteLabel: Optional[str] = None
     navLayout: str = "AirBar"
     roundedCorners: bool = True
     cornerRadius: int = 16
@@ -349,7 +354,8 @@ async def convert_pdf_to_storybook(
     title: str,
     customer_name: str,
     password: Optional[str] = None,
-    styling_defaults: Optional[Dict] = None
+    styling_defaults: Optional[Dict] = None,
+    voice_note: Optional[Dict] = None
 ) -> dict:
     """
     Internal function to convert a personalized PDF into a storybook.
@@ -429,6 +435,11 @@ async def convert_pdf_to_storybook(
                         "name": styling_defaults.get("soundName", "Custom Sound")
                     }
                 }
+
+        if voice_note and voice_note.get("url"):
+            settings.voiceNoteEnabled = True
+            settings.voiceNoteUrl = voice_note["url"]
+            settings.voiceNoteLabel = voice_note.get("display_name") or voice_note.get("filename") or "Voice Note"
         
         # Create storybook record
         storybook_data = {
@@ -1753,12 +1764,104 @@ async def upload_personalization_image(
         raise HTTPException(status_code=500, detail="Failed to upload image")
 
 
+@api_router.post("/personalization/session/{token}/upload-audio")
+async def upload_personalization_audio(
+    token: str,
+    field_key: str = Form(...),
+    file: UploadFile = File(...)
+):
+    """
+    Upload an audio note for a personalization session audio field.
+    Accepts MP3/M4A/WAV, max 15MB.
+    """
+    try:
+        session = await session_manager.get_session_by_token(token)
+
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        if session.get("form_locked"):
+            raise HTTPException(status_code=409, detail="Form is locked")
+
+        if session.get("status") == "expired":
+            raise HTTPException(status_code=410, detail="Session expired")
+
+        content_type = file.content_type or ""
+        if content_type not in ALLOWED_AUDIO_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Only MP3, M4A, and WAV audio files are allowed"
+            )
+
+        contents = await file.read()
+        if len(contents) > MAX_AUDIO_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail="Audio file must be 15MB or less"
+            )
+
+        session_dir = SESSION_UPLOADS_DIR / token
+        session_dir.mkdir(exist_ok=True)
+
+        original_name = (file.filename or "").lower()
+        if original_name.endswith(".wav"):
+            ext = ".wav"
+        elif original_name.endswith(".m4a"):
+            ext = ".m4a"
+        elif original_name.endswith(".mp3"):
+            ext = ".mp3"
+        elif "wav" in content_type:
+            ext = ".wav"
+        elif "mp4" in content_type or "m4a" in content_type:
+            ext = ".m4a"
+        else:
+            ext = ".mp3"
+
+        filename = f"{field_key}{ext}"
+        file_path = session_dir / filename
+
+        async with aiofiles.open(file_path, 'wb') as f:
+            await f.write(contents)
+        storage.upload_bytes(
+            storage.build_key("sessions", token, filename),
+            contents,
+            content_type=content_type
+        )
+
+        audio_url = f"/api/personalization/uploads/{token}/{filename}"
+        logger.info(f"Audio uploaded for session {token}: {filename}")
+
+        return {
+            "success": True,
+            "field_key": field_key,
+            "url": audio_url,
+            "filename": filename,
+            "size": len(contents),
+            "content_type": content_type
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Audio upload error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to upload audio")
+
+
 @api_router.get("/personalization/uploads/{token}/{filename}")
 async def get_personalization_upload(token: str, filename: str):
-    """Serve uploaded personalization images"""
+    """Serve uploaded personalization files (image/audio)"""
     file_path = SESSION_UPLOADS_DIR / token / filename
     ext = Path(filename).suffix.lower()
-    media_type = "image/png" if ext == ".png" else "image/jpeg"
+    if ext == ".png":
+        media_type = "image/png"
+    elif ext in {".mp3"}:
+        media_type = "audio/mpeg"
+    elif ext in {".m4a"}:
+        media_type = "audio/mp4"
+    elif ext in {".wav"}:
+        media_type = "audio/wav"
+    else:
+        media_type = "image/jpeg"
     return _serve_local_or_storage(
         file_path,
         storage.build_key("sessions", token, filename),

@@ -324,6 +324,10 @@ class PersonalizationProcessor:
                     )
                     continue
 
+                # Audio blocks are metadata-only anchors for the viewer.
+                if block_type == "audio":
+                    continue
+
             doc.save(output_path, incremental=False, garbage=4, deflate=True)
             logger.info(
                 f"Overlaid {len(spread_blocks)} spread blocks onto PDF → {output_path}"
@@ -1145,6 +1149,7 @@ class PersonalizationProcessor:
         
         # Get password from view_password field (built-in system field) or legacy password field
         password = personalization_data.get("view_password") or personalization_data.get("password")
+        voice_note = personalization_data.get("voice_note")
         
         # Get styling defaults
         styling_defaults = snapshot.get("stylingDefaults")
@@ -1155,7 +1160,8 @@ class PersonalizationProcessor:
             title=storybook_title,
             customer_name=customer_name,
             password=password,
-            styling_defaults=styling_defaults
+            styling_defaults=styling_defaults,
+            voice_note=voice_note
         )
         
         logger.info(f"Flipbook generated for session {session['session_token']}: {flipbook_data['storybookId']}")

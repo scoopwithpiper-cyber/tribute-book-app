@@ -13,7 +13,7 @@ class FieldDefinition(BaseModel):
     """Defines a customer input field for personalization"""
     field_key: str                    # Unique key: dad_name, son_name, message, etc.
     label: str                        # Display label: "Father's Name"
-    type: str = "text"                # text | textarea | image | date | select | password
+    type: str = "text"                # text | textarea | image | date | select | password | audio
     required: bool = True
     placeholder: str = ""
     help_text: str = ""
@@ -27,7 +27,7 @@ class SpreadBlock(BaseModel):
     """Defines a text/image block position on a spread"""
     spread_id: int                    # Which spread (0-indexed)
     block_id: str                     # Unique block identifier
-    type: str = "text"                # text | image
+    type: str = "text"                # text | image | audio
     x: float = 0                      # X position in image-pixel space
     y: float = 0                      # Y position in image-pixel space
     width: float = 200                # Width in image-pixel space

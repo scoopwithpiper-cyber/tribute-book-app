@@ -6,24 +6,45 @@ import {
   ChevronLeft, Plus, Trash2, Eye, EyeOff, Save, Loader2,
   AlignLeft, AlignCenter, AlignRight, Bold, Italic, Type,
   Layers, MousePointer, Info, X, ZoomIn, Download, RefreshCw,
-  ChevronUp, ChevronDown, Settings, Image as ImageIcon
+  ChevronUp, ChevronDown, Settings, Image as ImageIcon, Mic
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 const CANVAS_MAX_WIDTH = 780;
-const FIELD_TYPES = ['text', 'textarea', 'image', 'date', 'select'];
+const FIELD_TYPES = ['text', 'textarea', 'image', 'audio', 'date', 'select'];
 const STORYBOOK_PASSWORD_FIELD = {
   field_key: 'view_password',
   label: 'Password for your storybook link',
   type: 'password',
-  required: false,
-  placeholder: 'Optional',
-  help_text: 'Leave blank if you want the storybook link to open without a password.',
+  required: true,
+  placeholder: '',
+  help_text: '',
   max_length: 50,
   options: [],
   validation_regex: null,
   is_system_field: true
+};
+const STORYBOOK_VOICE_NOTE_FIELD = {
+  field_key: 'voice_note',
+  label: 'Voice note',
+  type: 'audio',
+  required: true,
+  placeholder: '',
+  help_text: '',
+  options: [],
+  validation_regex: null,
+  is_system_field: true
+};
+const normalizeSystemField = (field) => {
+  if (!field) return field;
+  if (field.field_key === STORYBOOK_PASSWORD_FIELD.field_key) {
+    return { ...STORYBOOK_PASSWORD_FIELD };
+  }
+  if (field.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key) {
+    return { ...STORYBOOK_VOICE_NOTE_FIELD };
+  }
+  return field;
 };
 const SYSTEM_FONTS = [
   'Helvetica', 'Arial', 'Times New Roman', 'Courier New', 'Georgia',
@@ -260,6 +281,103 @@ function ImageBlock({ block, scale, isSelected, onSelect, onChange, isPreview })
   );
 }
 
+function AudioBlock({ block, scale, isSelected, onSelect, onChange, isPreview }) {
+  const shapeRef = useRef(null);
+  const transformerRef = useRef(null);
+
+  useEffect(() => {
+    if (isSelected && transformerRef.current && shapeRef.current) {
+      transformerRef.current.nodes([shapeRef.current]);
+      transformerRef.current.getLayer().batchDraw();
+    }
+  }, [isSelected]);
+
+  const handleDragEnd = (e) => {
+    const node = e.target;
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+    });
+  };
+
+  const handleTransformEnd = () => {
+    const node = shapeRef.current;
+    if (!node) return;
+
+    const scaleX = node.scaleX();
+    const scaleY = node.scaleY();
+    node.scaleX(1);
+    node.scaleY(1);
+
+    const newWidth = Math.max(80, node.width() * scaleX);
+    const newHeight = Math.max(36, node.height() * scaleY);
+
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+      width: Math.round(newWidth / scale),
+      height: Math.round(newHeight / scale),
+      rotation: Math.round(node.rotation() || 0),
+    });
+  };
+
+  const fieldKey = (block.text_template || '').replace(/[\[\]]/g, '') || 'voice_note';
+
+  return (
+    <>
+      <Group
+        ref={shapeRef}
+        x={(block.x || 0) * scale}
+        y={(block.y || 0) * scale}
+        width={Math.max(80, (block.width || 220) * scale)}
+        height={Math.max(36, (block.height || 60) * scale)}
+        rotation={block.rotation || 0}
+        draggable={!isPreview}
+        onClick={() => onSelect(block)}
+        onTap={() => onSelect(block)}
+        onDragEnd={handleDragEnd}
+        onTransformEnd={handleTransformEnd}
+      >
+        <Rect
+          width={Math.max(80, (block.width || 220) * scale)}
+          height={Math.max(36, (block.height || 60) * scale)}
+          fill="#eff6ff"
+          stroke={isSelected ? "#2563eb" : "#93c5fd"}
+          strokeWidth={isSelected ? 2 : 1}
+          cornerRadius={10}
+        />
+        <Text
+          x={10}
+          y={10}
+          text={`Voice Note [${fieldKey}]`}
+          fontSize={12 * scale}
+          fontFamily="sans-serif"
+          fill="#1d4ed8"
+        />
+      </Group>
+      {isSelected && !isPreview && (
+        <Transformer
+          ref={transformerRef}
+          boundBoxFunc={(oldBox, newBox) => {
+            if (newBox.width < 60 || newBox.height < 24) {
+              return oldBox;
+            }
+            return newBox;
+          }}
+          borderStroke="#2563eb"
+          anchorStroke="#2563eb"
+          anchorFill="#ffffff"
+          anchorSize={8}
+          rotateEnabled={true}
+          enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
+        />
+      )}
+    </>
+  );
+}
+
 // ── Background Image Component ─────────────────────────────────────────────────
 function BackgroundImage({ url, width, height }) {
   const [image] = useImage(url, 'anonymous');
@@ -329,7 +447,7 @@ function SpreadBlockEditor() {
         const tplData = await tplRes.json();
         setSpreads(spreadsData.spreads || []);
         setTemplate(tplData);
-        setFieldDefs(tplData.field_definitions || []);
+        setFieldDefs((tplData.field_definitions || []).map(normalizeSystemField));
       } catch {
         toast.error('Failed to load template');
       } finally {
@@ -446,6 +564,30 @@ function SpreadBlockEditor() {
       height: imageHeight,
       text_template: '[image]', // Placeholder for field key
       allowed_fields: [],
+      rotation: 0,
+      z_index: 1,
+    };
+
+    setSpreads(prev => prev.map(s =>
+      s.spread_id === currentSpreadId
+        ? { ...s, blocks: [...(s.blocks || []), block] }
+        : s
+    ));
+    setSelectedBlockId(block.block_id);
+    setRightTab('block');
+  };
+
+  const addAudioBlock = () => {
+    const block = {
+      spread_id: currentSpreadId,
+      block_id: genId(),
+      type: 'audio',
+      x: Math.round(canvasWidth / 2 / scale) - 110,
+      y: Math.round(canvasHeight / 2 / scale) - 30,
+      width: 220,
+      height: 60,
+      text_template: '[voice_note]',
+      allowed_fields: ['voice_note'],
       rotation: 0,
       z_index: 1,
     };
@@ -758,6 +900,15 @@ function SpreadBlockEditor() {
               <ImageIcon size={14} />
               Add Image Block
             </button>
+            <button
+              onClick={addAudioBlock}
+              disabled={isPreview}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-50"
+              data-testid="add-audio-block-btn"
+            >
+              <Mic size={14} />
+              Add Audio Block
+            </button>
             {selectedBlockId && !isPreview && (
               <button
                 onClick={deleteSelected}
@@ -823,6 +974,18 @@ function SpreadBlockEditor() {
                     } else if (block.type === 'image') {
                       return (
                         <ImageBlock
+                          key={block.block_id}
+                          block={block}
+                          scale={scale}
+                          isSelected={selectedBlockId === block.block_id}
+                          onSelect={handleSelectBlock}
+                          onChange={handleBlockChange}
+                          isPreview={isPreview}
+                        />
+                      );
+                    } else if (block.type === 'audio') {
+                      return (
+                        <AudioBlock
                           key={block.block_id}
                           block={block}
                           scale={scale}
@@ -971,6 +1134,19 @@ function BlockConfigPanel({ block, fieldDefs, availableFonts, onUpdate, onFontSe
   if (block.type === 'image') {
     return (
       <ImageBlockConfigPanel
+        block={block}
+        fieldDefs={fieldDefs}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+        onQuickDefine={onQuickDefine}
+        isValidToken={isValidToken}
+      />
+    );
+  }
+
+  if (block.type === 'audio') {
+    return (
+      <AudioBlockConfigPanel
         block={block}
         fieldDefs={fieldDefs}
         onUpdate={onUpdate}
@@ -1305,7 +1481,7 @@ function BlockConfigPanel({ block, fieldDefs, availableFonts, onUpdate, onFontSe
 
 // ── Field Definitions Panel (in Spread Editor) ────────────────────────────────
 function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKey }) {
-  const [fields, setFields] = useState(fieldDefs);
+  const [fields, setFields] = useState((fieldDefs || []).map(normalizeSystemField));
   const [showForm, setShowForm] = useState(!!defaultKey);
   const [editIdx, setEditIdx] = useState(null);
   const [form, setForm] = useState(() => emptyForm(defaultKey));
@@ -1316,11 +1492,25 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   }
 
   const hasPasswordField = fields.some((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
-  const userFields = fields.filter((f) => !(f.is_system_field || f.field_key === STORYBOOK_PASSWORD_FIELD.field_key));
-  const mergeFields = (nextUserFields, includePassword = hasPasswordField) => {
+  const hasVoiceNoteField = fields.some((f) => f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key);
+  const userFields = fields.filter(
+    (f) => !(
+      f.is_system_field ||
+      f.field_key === STORYBOOK_PASSWORD_FIELD.field_key ||
+      f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key
+    )
+  );
+  const mergeFields = (
+    nextUserFields,
+    includePassword = hasPasswordField,
+    includeVoiceNote = hasVoiceNoteField
+  ) => {
     const merged = [...nextUserFields];
     if (includePassword) {
       merged.push(STORYBOOK_PASSWORD_FIELD);
+    }
+    if (includeVoiceNote) {
+      merged.push(STORYBOOK_VOICE_NOTE_FIELD);
     }
     return merged;
   };
@@ -1335,7 +1525,7 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   }, [defaultKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    setFields(fieldDefs);
+    setFields((fieldDefs || []).map(normalizeSystemField));
   }, [fieldDefs]);
 
   const openEdit = (idx) => {
@@ -1403,7 +1593,13 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   };
 
   const togglePasswordField = async (enabled) => {
-    const merged = mergeFields(userFields, enabled);
+    const merged = mergeFields(userFields, enabled, hasVoiceNoteField);
+    setFields(merged);
+    await onSave(merged);
+  };
+
+  const toggleVoiceNoteField = async (enabled) => {
+    const merged = mergeFields(userFields, hasPasswordField, enabled);
     setFields(merged);
     await onSave(merged);
   };
@@ -1432,6 +1628,19 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
                 <p className="text-xs text-gray-500">
                   Enable optional password input on personalization form.
                 </p>
+              </div>
+            </label>
+          </div>
+          <div className="p-2.5 bg-gray-50 border border-gray-200 rounded-lg">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasVoiceNoteField}
+                onChange={e => toggleVoiceNoteField(e.target.checked)}
+                className="w-3.5 h-3.5 mt-0.5 text-purple-600 rounded"
+              />
+              <div>
+                <p className="text-xs font-medium text-gray-700">Show voice note field</p>
               </div>
             </label>
           </div>
@@ -1866,6 +2075,99 @@ function ImageBlockConfigPanel({ block, fieldDefs, onUpdate, onDelete, onQuickDe
         >
           <Trash2 size={13} />
           Delete Image Block
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AudioBlockConfigPanel({ block, fieldDefs, onUpdate, onDelete, onQuickDefine, isValidToken }) {
+  const fieldKey = (block.text_template || '').replace(/[\[\]]/g, '') || '';
+  const audioFields = fieldDefs.filter(f => f.type === 'audio');
+
+  const handleFieldSelect = (newFieldKey) => {
+    onUpdate('text_template', `[${newFieldKey}]`);
+    onUpdate('allowed_fields', [newFieldKey]);
+  };
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+        <div className="flex items-center gap-2 p-3 bg-indigo-50 rounded-lg border border-indigo-200">
+          <Mic size={18} className="text-indigo-600" />
+          <div>
+            <p className="text-sm font-semibold text-indigo-800">Audio Block</p>
+            <p className="text-xs text-indigo-600">Links buyer voice note to flipbook playback</p>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Audio Field</label>
+          {audioFields.length > 0 ? (
+            <select
+              value={fieldKey}
+              onChange={e => handleFieldSelect(e.target.value)}
+              className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white"
+            >
+              <option value="">-- Select audio field --</option>
+              {audioFields.map(f => (
+                <option key={f.field_key} value={f.field_key}>
+                  {f.label} [{f.field_key}]
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+              <p className="text-xs text-amber-700">
+                No audio fields defined. Enable voice note in Fields tab first.
+              </p>
+              <button
+                onClick={() => onQuickDefine('voice_note')}
+                className="mt-2 text-xs text-indigo-600 hover:text-indigo-800 font-medium flex items-center gap-1"
+              >
+                <Plus size={12} />
+                Create audio field
+              </button>
+            </div>
+          )}
+          {fieldKey && !isValidToken(fieldKey) && (
+            <p className="text-xs text-amber-600 mt-1.5 flex items-center gap-1">
+              <Info size={11} />
+              Field "[{fieldKey}]" not defined yet
+            </p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-xs text-gray-400 mb-0.5 block">X</label>
+            <input
+              type="number"
+              value={block.x || 0}
+              onChange={e => onUpdate('x', Number(e.target.value))}
+              min={0}
+              className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-gray-400 mb-0.5 block">Y</label>
+            <input
+              type="number"
+              value={block.y || 0}
+              onChange={e => onUpdate('y', Number(e.target.value))}
+              min={0}
+              className="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono"
+            />
+          </div>
+        </div>
+      </div>
+      <div className="px-4 py-3 border-t border-gray-100">
+        <button
+          onClick={onDelete}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-red-50 text-red-600 rounded-lg text-sm hover:bg-red-100 border border-red-200 transition-colors"
+        >
+          <Trash2 size={13} />
+          Delete Audio Block
         </button>
       </div>
     </div>

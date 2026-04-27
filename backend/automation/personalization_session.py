@@ -230,7 +230,7 @@ class PersonalizationSessionManager:
             
             # Check required
             if is_required:
-                if field_type == "image":
+                if field_type in {"image", "audio"}:
                     if not value or not value.get("url"):
                         validation_errors.append(f"{field_def.get('label', field_key)} is required")
                 elif not value or (isinstance(value, str) and not value.strip()):

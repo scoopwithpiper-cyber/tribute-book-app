@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { api, getImageUrl } from '@/lib/api';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Volume2, VolumeX, Lock, Maximize2, Minimize2, Hash, X, RotateCcw, MessageSquare, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Volume2, VolumeX, Lock, Maximize2, Minimize2, Hash, X, RotateCcw, MessageSquare, Star, Play, Pause } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { playSound, getCustomSoundUrl } from '@/lib/sounds';
@@ -36,6 +36,7 @@ const CustomerViewer = () => {
   const [goToValue, setGoToValue] = useState('');
   const [shakeGoTo, setShakeGoTo] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [voicePlaying, setVoicePlaying] = useState(false);
   
   // Review modal state
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -58,6 +59,7 @@ const CustomerViewer = () => {
   const loadingImages = useRef(new Set());
   const goToRef = useRef(null);
   const reviewModalRef = useRef(null);
+  const voiceAudioRef = useRef(null);
 
   const loadStorybook = useCallback(async () => {
     try {
@@ -458,6 +460,10 @@ const CustomerViewer = () => {
       goToNext();
     }
   };
+
+  const voiceNoteUrl = storybook?.settings?.voiceNoteUrl
+    ? `${API_URL}${storybook.settings.voiceNoteUrl}`
+    : null;
 
   // Helper function for toolbar styling
   const getToolbarStyles = () => {
@@ -976,6 +982,36 @@ const CustomerViewer = () => {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {authenticated && storybook?.settings?.voiceNoteEnabled && voiceNoteUrl && (
+          <div className="fixed right-4 top-4 z-30 bg-black/60 backdrop-blur-xl border border-white/15 rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl">
+            <button
+              onClick={() => {
+                if (!voiceAudioRef.current) return;
+                if (voicePlaying) {
+                  voiceAudioRef.current.pause();
+                  setVoicePlaying(false);
+                } else {
+                  voiceAudioRef.current.play();
+                  setVoicePlaying(true);
+                }
+              }}
+              className="h-9 w-9 rounded-full bg-white/20 text-white hover:bg-white/30 flex items-center justify-center"
+              title="Play/Pause voice note"
+            >
+              {voicePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            </button>
+            <span className="text-xs text-white/90 hidden sm:inline">
+              {storybook.settings?.voiceNoteLabel || 'Voice note'}
+            </span>
+            <audio
+              ref={voiceAudioRef}
+              src={voiceNoteUrl}
+              onEnded={() => setVoicePlaying(false)}
+              className="hidden"
+            />
+          </div>
+        )}
 
         {/* Go To Page popup */}
         <AnimatePresence>
