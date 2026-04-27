@@ -103,3 +103,7 @@ frontend/node_modules/.cache/default-development/0.pack
 *.env
 *.env.*
 frontend/node_modules/.cache/default-development/2.pack
+
+# Uploads
+backend/uploads/
+backend/temp/

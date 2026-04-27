@@ -66,12 +66,16 @@ TEMPLATES_DIR = ROOT_DIR / "templates"
 PERSONALIZED_DIR = ROOT_DIR / "personalized"
 SESSION_UPLOADS_DIR = ROOT_DIR / "uploads" / "sessions"
 TEMPLATE_SPREADS_DIR = ROOT_DIR / "spreads" / "templates"
+GREETING_CARDS_DIR = ROOT_DIR / "uploads" / "greeting_cards"
+GREETING_CARD_BASE_DIR = ROOT_DIR / "uploads" / "greeting_card_bases"
 UPLOAD_DIR.mkdir(exist_ok=True)
 SPREADS_DIR.mkdir(exist_ok=True)
 TEMPLATES_DIR.mkdir(exist_ok=True)
 PERSONALIZED_DIR.mkdir(exist_ok=True)
 SESSION_UPLOADS_DIR.mkdir(exist_ok=True, parents=True)
 TEMPLATE_SPREADS_DIR.mkdir(exist_ok=True, parents=True)
+GREETING_CARDS_DIR.mkdir(exist_ok=True, parents=True)
+GREETING_CARD_BASE_DIR.mkdir(exist_ok=True, parents=True)
 
 # Max image upload size (5MB)
 MAX_IMAGE_UPLOAD_SIZE = 5 * 1024 * 1024
@@ -673,6 +677,14 @@ async def update_template(template_id: str, update: TemplateUpdate):
         # Handle spread_blocks update (NEW)
         if update.spread_blocks is not None:
             update_data["spread_blocks"] = [b.model_dump() for b in update.spread_blocks]
+        
+        # Handle greeting card config update
+        if update.greeting_card_config is not None:
+            update_data["greeting_card_config"] = update.greeting_card_config
+        
+        # Handle greeting card fields update
+        if update.greeting_card_fields is not None:
+            update_data["greeting_card_fields"] = update.greeting_card_fields
         
         # Handle status update (includes one-active-per-productSlug rule)
         if update.status is not None:
@@ -1598,11 +1610,13 @@ async def get_personalization_session(token: str):
             "product_title": template_snapshot.get("title", "Your Storybook"),
             "product_slug": session.get("product_slug"),
             "field_definitions": template_snapshot.get("field_definitions", []),
+            "greeting_card_fields": template_snapshot.get("greeting_card_fields", []),
             "status": session.get("status"),
             "form_locked": session.get("form_locked", False),
             "personalization_data": session.get("personalization_data", {}),
             "order_reference": session.get("order_id", "")[-8:].upper(),  # Last 8 chars as friendly reference
-            "customer_view_url": session.get("customer_view_url")
+            "customer_view_url": session.get("customer_view_url"),
+            "greeting_card_url": session.get("greeting_card_url")
         }
         
         return response
@@ -1682,7 +1696,8 @@ async def get_session_status(token: str):
             "status": session.get("status"),
             "customer_view_url": session.get("customer_view_url"),
             "storybook_id": session.get("storybook_id"),
-            "error_message": session.get("error_message")
+            "error_message": session.get("error_message"),
+            "greeting_card_url": session.get("greeting_card_url")
         }
         
     except HTTPException:
@@ -2684,6 +2699,86 @@ async def get_template_spread_image(template_id: str, filename: str):
         file_path,
         storage.build_key("template-spreads", template_id, filename),
         media_type,
+        headers={"Cache-Control": "public, max-age=3600"}
+    )
+
+
+# ============================================================================
+# GREETING CARD ENDPOINTS
+# ============================================================================
+
+@api_router.post("/admin/templates/{template_id}/greeting-card")
+async def upload_greeting_card_image(template_id: str, file: UploadFile = File(...)):
+    """Upload a base greeting card image for a template."""
+    try:
+        template = await db.templates.find_one({"id": template_id}, {"_id": 0})
+        if not template:
+            raise HTTPException(status_code=404, detail="Template not found")
+
+        content = await file.read()
+        if len(content) > 10 * 1024 * 1024:  # 10MB limit
+            raise HTTPException(status_code=400, detail="File too large (max 10MB)")
+
+        if file.content_type not in {"image/jpeg", "image/png", "image/jpg", "image/webp"}:
+            raise HTTPException(status_code=400, detail="Only JPG, PNG, or WebP images allowed")
+
+        ext = Path(file.filename).suffix.lower() or ".png"
+        filename = f"greeting_{template_id}{ext}"
+        file_path = GREETING_CARD_BASE_DIR / filename
+
+        async with aiofiles.open(file_path, 'wb') as f:
+            await f.write(content)
+
+        # Upload to object storage
+        storage_key = storage.build_key("greeting-card-bases", filename)
+        storage.upload_bytes(storage_key, content, content_type=file.content_type)
+
+        # Update template
+        await db.templates.update_one(
+            {"id": template_id},
+            {"$set": {
+                "greeting_card_image": str(file_path),
+                "greeting_card_storage_key": storage_key,
+                "updatedAt": datetime.now(timezone.utc).isoformat()
+            }}
+        )
+
+        return {
+            "success": True,
+            "image_url": f"/api/uploads/greeting_card_bases/{filename}",
+            "filename": filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Greeting card upload failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
+
+
+@api_router.get("/uploads/greeting_card_bases/{filename}")
+async def serve_greeting_card_base(filename: str):
+    """Serve a greeting card base image."""
+    file_path = GREETING_CARD_BASE_DIR / filename
+    ext = Path(filename).suffix.lower()
+    media_types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+    media_type = media_types.get(ext, "image/png")
+    return _serve_local_or_storage(
+        file_path,
+        storage.build_key("greeting-card-bases", filename),
+        media_type,
+        headers={"Cache-Control": "public, max-age=3600"}
+    )
+
+
+@api_router.get("/uploads/greeting_cards/{filename}")
+async def serve_greeting_card(filename: str):
+    """Serve a generated greeting card image."""
+    file_path = GREETING_CARDS_DIR / filename
+    return _serve_local_or_storage(
+        file_path,
+        storage.build_key("greeting-cards", filename),
+        "image/png",
         headers={"Cache-Control": "public, max-age=3600"}
     )
 

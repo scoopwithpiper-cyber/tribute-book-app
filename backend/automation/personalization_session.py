@@ -81,7 +81,11 @@ class PersonalizationSessionManager:
             spread_blocks=template.get("spread_blocks", []),
             pageCount=template.get("pageCount", 0),
             orientation=template.get("orientation", "landscape"),
-            stylingDefaults=template.get("stylingDefaults")
+            stylingDefaults=template.get("stylingDefaults"),
+            greeting_card_image=template.get("greeting_card_image"),
+            greeting_card_storage_key=template.get("greeting_card_storage_key"),
+            greeting_card_config=template.get("greeting_card_config"),
+            greeting_card_fields=template.get("greeting_card_fields", [])
         )
         
         # Calculate expiry
@@ -285,7 +289,8 @@ class PersonalizationSessionManager:
         storybook_id: Optional[str] = None,
         storybook_slug: Optional[str] = None,
         customer_view_url: Optional[str] = None,
-        error_message: Optional[str] = None
+        error_message: Optional[str] = None,
+        greeting_card_url: Optional[str] = None
     ):
         """Update session status after processing"""
         update_data = {
@@ -301,6 +306,8 @@ class PersonalizationSessionManager:
             update_data["customer_view_url"] = customer_view_url
         if error_message:
             update_data["error_message"] = error_message
+        if greeting_card_url:
+            update_data["greeting_card_url"] = greeting_card_url
         if status == "completed":
             update_data["completed_at"] = datetime.now(timezone.utc).isoformat()
         

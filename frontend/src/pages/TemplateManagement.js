@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Upload, FileText, Settings, Eye, Trash2, Check, X, Play, Square, Volume2, Type, Palette, BookOpen, Plus, GripVertical, ChevronUp, ChevronDown, Layers } from 'lucide-react';
+import { Upload, FileText, Settings, Eye, Trash2, Check, X, Play, Square, Volume2, Type, Palette, BookOpen, Plus, GripVertical, ChevronUp, ChevronDown, Layers, Gift, MousePointer2, Move } from 'lucide-react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
@@ -366,7 +366,14 @@ function FieldMapperModal({ template, onClose }) {
     accentColor: '#C9A86A'
   });
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('mapping'); // 'mapping' | 'fields' | 'styling'
+  const [activeTab, setActiveTab] = useState('mapping'); // 'mapping' | 'fields' | 'styling' | 'greeting'
+  const [greetingCardConfig, setGreetingCardConfig] = useState(template.greeting_card_config || {
+    qr_x: 50, qr_y: 50, qr_width: 150, qr_height: 150,
+    note_x: 50, note_y: 10, note_width: 300, note_height: 40,
+    password_x: 50, password_y: 210, password_width: 300, password_height: 30
+  });
+  const [greetingCardFields, setGreetingCardFields] = useState(template.greeting_card_fields || []);
+  const [greetingCardImageUrl, setGreetingCardImageUrl] = useState(template.greeting_card_image ? `${API_URL}/api/uploads/greeting_card_bases/${template.greeting_card_image.split(/[\\/]/).pop()}` : null);
   const [fonts, setFonts] = useState([]);
   const [sounds, setSounds] = useState([]);
   const [loadingAssets, setLoadingAssets] = useState(true);
@@ -476,7 +483,9 @@ function FieldMapperModal({ template, onClose }) {
         body: JSON.stringify({ 
           fieldMappings,
           stylingDefaults,
-          field_definitions: fieldDefinitions
+          field_definitions: fieldDefinitions,
+          greeting_card_config: greetingCardConfig,
+          greeting_card_fields: greetingCardFields
         })
       });
 
@@ -566,6 +575,19 @@ function FieldMapperModal({ template, onClose }) {
             <div className="flex items-center gap-2">
               <Palette size={18} />
               Default Styling
+            </div>
+          </button>
+          <button
+            onClick={() => setActiveTab('greeting')}
+            className={`px-4 py-3 font-medium transition-all border-b-2 -mb-px ${
+              activeTab === 'greeting'
+                ? 'border-purple-600 text-purple-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Gift size={18} />
+              Greeting Card
             </div>
           </button>
         </div>
@@ -818,6 +840,17 @@ function FieldMapperModal({ template, onClose }) {
                 </div>
               </div>
             </div>
+          )}
+          {activeTab === 'greeting' && (
+            <GreetingCardEditor
+              templateId={template.id}
+              config={greetingCardConfig}
+              onChangeConfig={setGreetingCardConfig}
+              fields={greetingCardFields}
+              onChangeFields={setGreetingCardFields}
+              imageUrl={greetingCardImageUrl}
+              onImageUpload={setGreetingCardImageUrl}
+            />
           )}
         </div>
 
@@ -1545,6 +1578,334 @@ function FormFieldPreview({ field }) {
       {field.help_text && (
         <p className="text-xs text-gray-400 mt-1">{field.help_text}</p>
       )}
+    </div>
+  );
+}
+
+// ── Greeting Card Editor ──────────────────────────────────────────────────────
+function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChangeFields, imageUrl, onImageUpload }) {
+  const [uploading, setUploading] = useState(false);
+  const [activeZone, setActiveZone] = useState('qr'); // 'qr' | 'note' | 'password'
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await fetch(`${API_URL}/api/admin/templates/${templateId}/greeting-card`, {
+        method: 'POST',
+        body: formData
+      });
+
+      if (!response.ok) throw new Error('Upload failed');
+      const data = await response.json();
+      onImageUpload(data.image_url);
+      toast.success('Greeting card base uploaded!');
+    } catch (err) {
+      toast.error('Failed to upload image');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const updateZone = (zone, updates) => {
+    onChangeConfig({
+      ...config,
+      [`${zone}_x`]: updates.x ?? config[`${zone}_x`],
+      [`${zone}_y`]: updates.y ?? config[`${zone}_y`],
+      [`${zone}_width`]: updates.width ?? config[`${zone}_width`],
+      [`${zone}_height`]: updates.height ?? config[`${zone}_height`],
+    });
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
+        <p className="text-sm text-purple-900">
+          <strong>Greeting Card Setup</strong> — Upload a base image and place the QR code, personal message, and password hint zones.
+        </p>
+      </div>
+
+      {/* Upload Section */}
+      <div className="bg-white border border-gray-200 rounded-xl p-6">
+        <h3 className="text-lg font-semibold text-gray-900 mb-4">1. Base Image</h3>
+        <div className="flex items-center gap-6">
+          <div className="flex-1">
+            <p className="text-sm text-gray-600 mb-4">
+              Upload a high-quality PNG or JPG to use as the background for your greeting card.
+            </p>
+            <label className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors cursor-pointer disabled:opacity-50">
+              <Upload size={18} />
+              {uploading ? 'Uploading...' : 'Upload Base Image'}
+              <input type="file" className="hidden" onChange={handleImageUpload} disabled={uploading} accept="image/*" />
+            </label>
+          </div>
+          {imageUrl && (
+            <div className="w-32 h-32 rounded-lg border border-gray-200 overflow-hidden bg-gray-50 flex items-center justify-center">
+              <img src={imageUrl} alt="Base" className="max-w-full max-h-full object-contain" />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Field Definitions Section */}
+      <div className="bg-white border border-gray-200 rounded-xl p-6">
+        <h3 className="text-lg font-semibold text-gray-900 mb-4">2. Field Definitions</h3>
+        <p className="text-sm text-gray-600 mb-6">
+          Configure the fields that will appear on the customer personalization form for the greeting card.
+        </p>
+        <GreetingCardFieldEditor fields={fields} onChange={onChangeFields} />
+      </div>
+
+      {/* Visual Placement Section */}
+      {imageUrl && (
+        <div className="bg-white border border-gray-200 rounded-xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold text-gray-900">3. Visual Placement</h3>
+            <div className="flex bg-gray-100 p-1 rounded-lg">
+              <button
+                onClick={() => setActiveZone('qr')}
+                className={`px-3 py-1 text-sm rounded-md transition-all ${activeZone === 'qr' ? 'bg-white shadow-sm text-blue-600 font-medium' : 'text-gray-500'}`}
+              >
+                QR Code
+              </button>
+              <button
+                onClick={() => setActiveZone('note')}
+                className={`px-3 py-1 text-sm rounded-md transition-all ${activeZone === 'note' ? 'bg-white shadow-sm text-green-600 font-medium' : 'text-gray-500'}`}
+              >
+                Message
+              </button>
+              <button
+                onClick={() => setActiveZone('password')}
+                className={`px-3 py-1 text-sm rounded-md transition-all ${activeZone === 'password' ? 'bg-white shadow-sm text-yellow-600 font-medium' : 'text-gray-500'}`}
+              >
+                Password
+              </button>
+            </div>
+          </div>
+          
+          <div className="relative border border-gray-200 rounded-lg overflow-hidden bg-gray-100 flex justify-center">
+            <div className="relative">
+              <img src={imageUrl} alt="Preview" className="max-w-full max-h-[600px]" />
+              <GreetingCardZoneOverlay
+                zone={activeZone}
+                config={config}
+                onUpdate={(updates) => updateZone(activeZone, updates)}
+              />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400 mt-2 text-center italic">
+            Drag and resize the boxes to position elements on the card.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GreetingCardFieldEditor({ fields, onChange }) {
+  // Initialize with default fields if empty
+  useEffect(() => {
+    if (!fields || fields.length === 0) {
+      onChange([
+        { field_key: 'greeting_note', label: 'Personal Message', type: 'textarea', placeholder: 'Enter your message...', help_text: 'This will be printed on your greeting card', required: false, show_on_form: true },
+        { field_key: 'password_hint', label: 'Password Hint', type: 'text', placeholder: 'e.g. My birth year', help_text: 'Helps recipient unlock the storybook', required: false, show_on_form: true }
+      ]);
+    }
+  }, [fields, onChange]);
+
+  const updateField = (index, updates) => {
+    const newFields = [...fields];
+    newFields[index] = { ...newFields[index], ...updates };
+    onChange(newFields);
+  };
+
+  if (!fields || fields.length === 0) return null;
+
+  return (
+    <div className="space-y-4">
+      {fields.map((field, idx) => (
+        <div key={idx} className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-lg ${idx === 0 ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                {idx === 0 ? <Type size={18} /> : <Settings size={18} />}
+              </div>
+              <div>
+                <h4 className="font-medium text-gray-900">{field.label || 'Untitled Field'}</h4>
+                <p className="text-xs text-gray-500 font-mono">{field.field_key}</p>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={field.show_on_form}
+                onChange={(e) => updateField(idx, { show_on_form: e.target.checked })}
+                className="w-4 h-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500"
+              />
+              <span className="text-sm text-gray-700">Show on form</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wider">Label</label>
+              <input
+                type="text"
+                value={field.label}
+                onChange={(e) => updateField(idx, { label: e.target.value })}
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wider">Type</label>
+              <select
+                value={field.type}
+                onChange={(e) => updateField(idx, { type: e.target.value })}
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              >
+                <option value="text">Text Input</option>
+                <option value="textarea">Textarea</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wider">Placeholder</label>
+              <input
+                type="text"
+                value={field.placeholder}
+                onChange={(e) => updateField(idx, { placeholder: e.target.value })}
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wider">Helping Note</label>
+              <input
+                type="text"
+                value={field.help_text}
+                onChange={(e) => updateField(idx, { help_text: e.target.value })}
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={field.required}
+                  onChange={(e) => updateField(idx, { required: e.target.checked })}
+                  className="w-4 h-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500"
+                />
+                <span className="text-sm text-gray-700 font-medium">Required field</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GreetingCardZoneOverlay({ zone, config, onUpdate }) {
+  const [isDragging, setIsDragging] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
+  const startPos = useRef({ x: 0, y: 0 });
+  const startRect = useRef({ x: 0, y: 0, w: 0, h: 0 });
+
+  const currentX = config[`${zone}_x`];
+  const currentY = config[`${zone}_y`];
+  const currentW = config[`${zone}_width`];
+  const currentH = config[`${zone}_height`];
+
+  const handleMouseDown = (e, type) => {
+    e.preventDefault();
+    setIsDragging(type === 'drag');
+    setIsResizing(type === 'resize');
+    startPos.current = { x: e.clientX, y: e.clientY };
+    startRect.current = { x: currentX, y: currentY, w: currentW, h: currentH };
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      if (!isDragging && !isResizing) return;
+
+      const dx = e.clientX - startPos.current.x;
+      const dy = e.clientY - startPos.current.y;
+
+      if (isDragging) {
+        onUpdate({
+          x: Math.max(0, startRect.current.x + dx),
+          y: Math.max(0, startRect.current.y + dy)
+        });
+      } else if (isResizing) {
+        onUpdate({
+          width: Math.max(20, startRect.current.w + dx),
+          height: Math.max(20, startRect.current.h + dy)
+        });
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsDragging(false);
+      setIsResizing(false);
+    };
+
+    if (isDragging || isResizing) {
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    }
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isDragging, isResizing, onUpdate]);
+
+  const zoneColors = {
+    qr: 'border-blue-500 bg-blue-500/20',
+    note: 'border-green-500 bg-green-500/20',
+    password: 'border-yellow-500 bg-yellow-500/20'
+  };
+
+  const zoneLabels = {
+    qr: 'QR CODE',
+    note: 'PERSONAL NOTE',
+    password: 'PASSWORD HINT'
+  };
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: `${currentX}px`,
+        top: `${currentY}px`,
+        width: `${currentW}px`,
+        height: `${currentH}px`,
+        cursor: isDragging ? 'grabbing' : 'grab',
+      }}
+      className={`border-2 ${zoneColors[zone]} flex flex-col items-center justify-center select-none group shadow-lg`}
+      onMouseDown={(e) => handleMouseDown(e, 'drag')}
+    >
+      <div className="bg-white/90 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider pointer-events-none">
+        {zoneLabels[zone]}
+      </div>
+      
+      <div
+        className="absolute bottom-0 right-0 w-4 h-4 cursor-nwse-resize flex items-center justify-center"
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          handleMouseDown(e, 'resize');
+        }}
+      >
+        <div className="w-2 h-2 bg-white border border-gray-400 rounded-sm" />
+      </div>
+
+      <div className="absolute -top-6 left-0 flex gap-2 text-[10px] text-white font-mono bg-black/50 px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity">
+        <span>X: {Math.round(currentX)}</span>
+        <span>Y: {Math.round(currentY)}</span>
+      </div>
     </div>
   );
 }

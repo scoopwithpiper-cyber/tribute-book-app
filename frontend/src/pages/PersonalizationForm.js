@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   Loader2, CheckCircle, AlertCircle, Upload, X, Image as ImageIcon,
-  Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key, Crop, Play, Pause
+  Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key, Crop, Play, Pause, DownloadCloud, Gift
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactCrop from 'react-image-crop';
@@ -441,7 +441,7 @@ function PersonalizationForm() {
   // Validate form
   const validateForm = () => {
     const errors = {};
-    const fieldDefs = session?.field_definitions || [];
+    const fieldDefs = [...(session?.field_definitions || []), ...(session?.greeting_card_fields || [])];
     
     fieldDefs.forEach(field => {
       const value = formData[field.field_key];
@@ -668,6 +668,25 @@ function PersonalizationForm() {
                 </a>
               </div>
               
+              {/* Greeting Card Download */}
+              {session?.greeting_card_url && (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 text-center">
+                  <div className="flex items-center justify-center w-12 h-12 bg-blue-100 rounded-full mx-auto mb-3">
+                    <DownloadCloud className="w-6 h-6 text-blue-600" />
+                  </div>
+                  <h3 className="text-xl font-bold text-blue-900 mb-1">Your greeting card is ready!</h3>
+                  <p className="text-blue-700 text-sm mb-4">Download and share your personalized greeting card.</p>
+                  <a 
+                    href={`${API_URL}${session.greeting_card_url}`}
+                    download="greeting-card.png"
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors"
+                  >
+                    <DownloadCloud className="w-5 h-5" />
+                    Download Greeting Card (PNG)
+                  </a>
+                </div>
+              )}
+              
               {/* Password Display */}
               {submittedPassword && (
                 <div className="bg-purple-50 border border-purple-200 rounded-xl p-5">
@@ -795,6 +814,28 @@ function PersonalizationForm() {
                   token={token}
                 />
               ))}
+
+              {/* Greeting Card specific fields */}
+              {session?.greeting_card_fields?.filter(f => f.show_on_form).length > 0 && (
+                <div className="border-t border-gray-100 pt-6 mt-6">
+                  <h3 className="text-sm font-medium text-gray-500 mb-4 flex items-center gap-2">
+                    <Gift className="w-4 h-4" />
+                    Greeting Card Details
+                  </h3>
+                  {session.greeting_card_fields.filter(f => f.show_on_form).map(field => (
+                    <FieldInput
+                      key={field.field_key}
+                      field={field}
+                      value={formData[field.field_key]}
+                      error={formErrors[field.field_key]}
+                      disabled={isLocked}
+                      uploading={uploadingField === field.field_key}
+                      onChange={(value) => handleInputChange(field.field_key, value)}
+                      token={token}
+                    />
+                  ))}
+                </div>
+              )}
               
               {/* System fields (like password) - shown in a separate section */}
               {systemFields.length > 0 && !isLocked && (

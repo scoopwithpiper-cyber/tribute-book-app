@@ -21,6 +21,35 @@ class FieldDefinition(BaseModel):
     max_length: Optional[int] = None
     validation_regex: Optional[str] = None
     is_system_field: bool = False
+    show_on_form: bool = True
+
+
+class GreetingCardFieldDef(BaseModel):
+    """Field definition for greeting card (note / password hint)"""
+    field_key: str              # e.g. greeting_note, password_hint
+    label: str = ""
+    type: str = "text"          # text | textarea
+    placeholder: str = ""
+    help_text: str = ""
+    required: bool = False
+    max_length: Optional[int] = None
+    show_on_form: bool = True   # If unchecked, field is hidden from customer
+
+
+class GreetingCardConfig(BaseModel):
+    """Configuration for greeting card QR / text zones"""
+    qr_x: float = 0
+    qr_y: float = 0
+    qr_width: float = 200
+    qr_height: float = 200
+    note_x: float = 0
+    note_y: float = 0
+    note_width: float = 300
+    note_height: float = 60
+    password_x: float = 0
+    password_y: float = 0
+    password_width: float = 300
+    password_height: float = 40
 
 
 class SpreadBlock(BaseModel):
@@ -112,6 +141,12 @@ class Template(BaseModel):
     # Styling defaults for generated storybooks
     stylingDefaults: Optional[TemplateStylingDefaults] = None
     
+    # Greeting card configuration
+    greeting_card_image: Optional[str] = None       # Path to uploaded base greeting card image
+    greeting_card_storage_key: Optional[str] = None  # Object storage key
+    greeting_card_config: Optional[Dict] = None      # QR/note/password zone coordinates
+    greeting_card_fields: List[Dict] = []             # Field defs for note + password hint
+    
     # Template metadata
     status: str = "draft"  # draft | active | inactive | archived
     orientation: str = "landscape"
@@ -147,6 +182,8 @@ class TemplateUpdate(BaseModel):
     stylingDefaults: Optional[TemplateStylingDefaults] = None
     field_definitions: Optional[List[FieldDefinition]] = None
     spread_blocks: Optional[List[SpreadBlock]] = None
+    greeting_card_config: Optional[Dict] = None
+    greeting_card_fields: Optional[List[Dict]] = None
 
 
 class TemplateListResponse(BaseModel):
@@ -178,6 +215,10 @@ class TemplateSnapshot(BaseModel):
     pageCount: int
     orientation: str
     stylingDefaults: Optional[Dict] = None
+    greeting_card_image: Optional[str] = None
+    greeting_card_storage_key: Optional[str] = None
+    greeting_card_config: Optional[Dict] = None
+    greeting_card_fields: List[Dict] = []
 
 
 class PersonalizationSession(BaseModel):

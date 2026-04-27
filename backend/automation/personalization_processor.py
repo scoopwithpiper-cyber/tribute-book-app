@@ -89,20 +89,56 @@ class PersonalizationProcessor:
                 convert_to_flipbook_func
             )
             
-            # Step 3: Update session with completion data
+            # Step 3: Generate greeting card (if configured)
+            greeting_card_url = None
+            gc_config = snapshot.get("greeting_card_config")
+            gc_image = snapshot.get("greeting_card_image")
+            gc_storage_key = snapshot.get("greeting_card_storage_key")
+            
+            if gc_config and (gc_image or gc_storage_key):
+                try:
+                    from automation.greeting_card_generator import GreetingCardGenerator
+                    
+                    # Extract greeting card field values from personalization data
+                    gc_fields = snapshot.get("greeting_card_fields", [])
+                    note_text = None
+                    password_hint = None
+                    
+                    for gf in gc_fields:
+                        fk = gf.get("field_key", "")
+                        if "note" in fk.lower() or "message" in fk.lower():
+                            note_text = personalization_data.get(fk, "")
+                        elif "password" in fk.lower() or "hint" in fk.lower():
+                            password_hint = personalization_data.get(fk, "")
+                    
+                    greeting_card_url = await GreetingCardGenerator.generate(
+                        base_image_path=gc_image or "",
+                        base_image_storage_key=gc_storage_key,
+                        config=gc_config,
+                        storybook_view_url=flipbook_data["customerViewUrl"],
+                        note_text=note_text,
+                        password_hint=password_hint,
+                        storybook_id=flipbook_data["storybookId"],
+                    )
+                    logger.info(f"Greeting card generated: {greeting_card_url}")
+                except Exception as gc_err:
+                    logger.error(f"Greeting card generation failed (non-fatal): {gc_err}")
+            
+            # Step 4: Update session with completion data
             await self.session_manager.update_session_status(
                 session_token,
                 "completed",
                 storybook_id=flipbook_data["storybookId"],
                 storybook_slug=flipbook_data["slug"],
-                customer_view_url=flipbook_data["customerViewUrl"]
+                customer_view_url=flipbook_data["customerViewUrl"],
+                greeting_card_url=greeting_card_url
             )
             
-            # Step 4: Skip delivery email - link is shown on success page instead
+            # Step 5: Skip delivery email - link is shown on success page instead
             # await self._send_delivery_email(session, flipbook_data)
             logger.info("Delivery email skipped - link shown on success page")
             
-            # Step 5: Cleanup personalized PDF
+            # Step 6: Cleanup personalized PDF
             await self._cleanup_pdf(personalized_pdf_path)
             
             logger.info(f"Session {session_token} processed successfully")
