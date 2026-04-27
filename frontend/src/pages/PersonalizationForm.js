@@ -110,7 +110,12 @@ function PersonalizationForm() {
       if (data.status === 'completed' && data.customer_view_url) {
         setGenerationComplete(true);
         setFinalViewUrl(data.customer_view_url);
-        setSession(prev => ({ ...prev, status: 'completed', customer_view_url: data.customer_view_url }));
+        setSession(prev => ({
+          ...prev,
+          status: 'completed',
+          customer_view_url: data.customer_view_url,
+          greeting_card_url: data.greeting_card_url || prev?.greeting_card_url
+        }));
         return true; // Stop polling
       }
       
