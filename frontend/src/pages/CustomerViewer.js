@@ -924,7 +924,7 @@ const CustomerViewer = () => {
             height: `${heightPct}%`,
           }}
         >
-          <div className="bg-white/30 backdrop-blur-md border border-white/40 rounded-2xl p-2 sm:p-4 shadow-xl flex flex-col sm:flex-row items-center gap-3 w-full h-full justify-center transition-all hover:bg-white/40 group overflow-hidden">
+          <div className="bg-white/30 backdrop-blur-md border border-white/40 rounded-2xl px-3 py-2 shadow-xl flex flex-row items-center gap-2 w-full h-full justify-center transition-all hover:bg-white/40 group overflow-hidden">
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -937,17 +937,17 @@ const CustomerViewer = () => {
                   setVoicePlaying(true);
                 }
               }}
-              className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 rounded-full bg-magical-ink text-magical-cream shadow-md flex items-center justify-center transform group-hover:scale-105 transition-transform"
+              className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-full bg-magical-ink text-magical-cream shadow-md flex items-center justify-center transform group-hover:scale-105 transition-transform"
               title="Play/Pause voice note"
             >
-              {voicePlaying ? <Pause className="w-5 h-5 sm:w-6 sm:h-6" fill="currentColor" /> : <Play className="w-5 h-5 sm:w-6 sm:h-6 ml-1" fill="currentColor" />}
+              {voicePlaying ? <Pause className="w-3.5 h-3.5 sm:w-5 sm:h-5" fill="currentColor" /> : <Play className="w-3.5 h-3.5 sm:w-5 sm:h-5 ml-0.5" fill="currentColor" />}
             </button>
-            <div className="flex flex-col items-center sm:items-start text-magical-ink min-w-0 text-center sm:text-left">
-              <span className="text-sm sm:text-base font-serif font-bold truncate w-full" style={{ textShadow: '0 1px 2px rgba(255,255,255,0.3)' }}>
+            <div className="flex flex-col items-start text-magical-ink min-w-0">
+              <span className="text-xs sm:text-sm font-serif font-bold truncate w-full leading-tight" style={{ textShadow: '0 1px 2px rgba(255,255,255,0.3)' }}>
                 {storybook.settings?.voiceNoteLabel || 'Voice Note'}
               </span>
-              <span className="text-xs font-sans opacity-80 uppercase tracking-widest hidden sm:block font-semibold">
-                {voicePlaying ? 'Playing...' : 'Listen'}
+              <span className="text-[10px] sm:text-xs font-sans opacity-70 uppercase tracking-wider font-semibold leading-tight">
+                {voicePlaying ? 'Playing...' : 'Tap to listen'}
               </span>
             </div>
             <audio

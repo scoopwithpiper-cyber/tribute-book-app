@@ -799,7 +799,7 @@ function PersonalizationForm() {
               {/* System fields (like password) - shown in a separate section */}
               {systemFields.length > 0 && !isLocked && (
                 <div className="border-t border-gray-100 pt-6 mt-6">
-                  <h3 className="text-sm font-medium text-gray-500 mb-4">Optional Settings</h3>
+                  <h3 className="text-sm font-medium text-gray-500 mb-4">Additional Settings</h3>
                   {systemFields.map(field => (
                     <FieldInput
                       key={field.field_key}
