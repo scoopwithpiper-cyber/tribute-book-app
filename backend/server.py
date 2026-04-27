@@ -146,6 +146,7 @@ class StorybookSettings(BaseModel):
     voiceNoteEnabled: bool = False
     voiceNoteUrl: Optional[str] = None
     voiceNoteLabel: Optional[str] = None
+    audioBlocks: List[Dict] = []
     navLayout: str = "AirBar"
     roundedCorners: bool = True
     cornerRadius: int = 16
@@ -355,7 +356,8 @@ async def convert_pdf_to_storybook(
     customer_name: str,
     password: Optional[str] = None,
     styling_defaults: Optional[Dict] = None,
-    voice_note: Optional[Dict] = None
+    voice_note: Optional[Dict] = None,
+    audio_blocks: Optional[List[Dict]] = None
 ) -> dict:
     """
     Internal function to convert a personalized PDF into a storybook.
@@ -440,6 +442,9 @@ async def convert_pdf_to_storybook(
             settings.voiceNoteEnabled = True
             settings.voiceNoteUrl = voice_note["url"]
             settings.voiceNoteLabel = voice_note.get("display_name") or voice_note.get("filename") or "Voice Note"
+            
+        if audio_blocks:
+            settings.audioBlocks = audio_blocks
         
         # Create storybook record
         storybook_data = {

@@ -37,6 +37,7 @@ const CustomerViewer = () => {
   const [shakeGoTo, setShakeGoTo] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [voicePlaying, setVoicePlaying] = useState(false);
+  const [imgDims, setImgDims] = useState({ width: 0, height: 0 });
   
   // Review modal state
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -892,9 +893,107 @@ const CustomerViewer = () => {
   const imageMaxHeight = isMobile && !isLandscapeMode ? '75vh' : '88vh';
 
   // Reset imageLoaded when spread changes
-  const handleImageLoad = () => {
+  const handleImageLoad = (e) => {
     imageCache.current.set(currentSpread, true);
     setImageLoaded(true);
+    if (e.target && e.target.naturalWidth) {
+      setImgDims({ width: e.target.naturalWidth, height: e.target.naturalHeight });
+    }
+  };
+
+  const renderAudioPlayer = () => {
+    if (!authenticated || !storybook?.settings?.voiceNoteEnabled || !voiceNoteUrl || !isImageReady) return null;
+    
+    const currentAudioBlocks = storybook?.settings?.audioBlocks?.filter(b => Number(b.spread_id) === currentSpread) || [];
+    
+    // If there is an audio block defined for this spread, position it there
+    if (currentAudioBlocks.length > 0 && imgDims.width > 0) {
+      const block = currentAudioBlocks[0];
+      const leftPct = (block.x / imgDims.width) * 100;
+      const topPct = (block.y / imgDims.height) * 100;
+      const widthPct = (block.width / imgDims.width) * 100;
+      const heightPct = (block.height / imgDims.height) * 100;
+
+      return (
+        <div 
+          className="absolute z-30 flex items-center justify-center"
+          style={{
+            left: `${leftPct}%`,
+            top: `${topPct}%`,
+            width: `${widthPct}%`,
+            height: `${heightPct}%`,
+          }}
+        >
+          <div className="bg-white/30 backdrop-blur-md border border-white/40 rounded-2xl p-2 sm:p-4 shadow-xl flex flex-col sm:flex-row items-center gap-3 w-full h-full justify-center transition-all hover:bg-white/40 group overflow-hidden">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!voiceAudioRef.current) return;
+                if (voicePlaying) {
+                  voiceAudioRef.current.pause();
+                  setVoicePlaying(false);
+                } else {
+                  voiceAudioRef.current.play();
+                  setVoicePlaying(true);
+                }
+              }}
+              className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 rounded-full bg-magical-ink text-magical-cream shadow-md flex items-center justify-center transform group-hover:scale-105 transition-transform"
+              title="Play/Pause voice note"
+            >
+              {voicePlaying ? <Pause className="w-5 h-5 sm:w-6 sm:h-6" fill="currentColor" /> : <Play className="w-5 h-5 sm:w-6 sm:h-6 ml-1" fill="currentColor" />}
+            </button>
+            <div className="flex flex-col items-center sm:items-start text-magical-ink min-w-0 text-center sm:text-left">
+              <span className="text-sm sm:text-base font-serif font-bold truncate w-full" style={{ textShadow: '0 1px 2px rgba(255,255,255,0.3)' }}>
+                {storybook.settings?.voiceNoteLabel || 'Voice Note'}
+              </span>
+              <span className="text-xs font-sans opacity-80 uppercase tracking-widest hidden sm:block font-semibold">
+                {voicePlaying ? 'Playing...' : 'Listen'}
+              </span>
+            </div>
+            <audio
+              ref={voiceAudioRef}
+              src={voiceNoteUrl}
+              onEnded={() => setVoicePlaying(false)}
+              className="hidden"
+            />
+          </div>
+        </div>
+      );
+    }
+    
+    // Fallback: corner player if no block exists globally
+    const hasAnyAudioBlocks = storybook?.settings?.audioBlocks && storybook.settings.audioBlocks.length > 0;
+    if (hasAnyAudioBlocks) return null;
+
+    return (
+      <div className="fixed right-4 top-4 z-30 bg-black/60 backdrop-blur-xl border border-white/15 rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl">
+        <button
+          onClick={() => {
+            if (!voiceAudioRef.current) return;
+            if (voicePlaying) {
+              voiceAudioRef.current.pause();
+              setVoicePlaying(false);
+            } else {
+              voiceAudioRef.current.play();
+              setVoicePlaying(true);
+            }
+          }}
+          className="h-9 w-9 rounded-full bg-white/20 text-white hover:bg-white/30 flex items-center justify-center"
+          title="Play/Pause voice note"
+        >
+          {voicePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+        </button>
+        <span className="text-xs text-white/90 hidden sm:inline">
+          {storybook.settings?.voiceNoteLabel || 'Voice note'}
+        </span>
+        <audio
+          ref={voiceAudioRef}
+          src={voiceNoteUrl}
+          onEnded={() => setVoicePlaying(false)}
+          className="hidden"
+        />
+      </div>
+    );
   };
 
   return (
@@ -935,7 +1034,8 @@ const CustomerViewer = () => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="relative z-0"
+            className="relative z-0 flex items-center justify-center max-w-[95vw]"
+            style={{ maxHeight: imageMaxHeight }}
           >
             {!isImageReady && (
               <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-r from-magical-plum/5 via-magical-rose/5 to-magical-plum/5 rounded-xl z-10 min-w-[300px] min-h-[200px]">
@@ -943,20 +1043,23 @@ const CustomerViewer = () => {
               </div>
             )}
             
-            <img
-              src={getImageUrl(storybook.spreads[currentSpread])}
-              alt={`Spread ${currentSpread + 1}`}
-              loading="eager"
-              onLoad={handleImageLoad}
-              className={`shadow-2xl page-shadow transition-opacity duration-200 object-contain ${isImageReady ? 'opacity-100' : 'opacity-0'}`}
-              style={{
-                borderRadius: storybook.settings?.roundedCorners ? `${storybook.settings.cornerRadius}px` : '0px',
-                maxWidth: '95vw',
-                maxHeight: imageMaxHeight,
-                width: 'auto',
-                height: 'auto'
-              }}
-            />
+            <div className="relative inline-flex items-center justify-center max-w-full" style={{ maxHeight: 'inherit' }}>
+              <img
+                src={getImageUrl(storybook.spreads[currentSpread])}
+                alt={`Spread ${currentSpread + 1}`}
+                loading="eager"
+                onLoad={handleImageLoad}
+                className={`shadow-2xl page-shadow transition-opacity duration-200 object-contain ${isImageReady ? 'opacity-100' : 'opacity-0'}`}
+                style={{
+                  borderRadius: storybook.settings?.roundedCorners ? `${storybook.settings.cornerRadius}px` : '0px',
+                  maxWidth: '100%',
+                  maxHeight: 'inherit',
+                  width: 'auto',
+                  height: 'auto'
+                }}
+              />
+              {renderAudioPlayer()}
+            </div>
           </motion.div>
         </AnimatePresence>
 
@@ -983,35 +1086,7 @@ const CustomerViewer = () => {
           )}
         </AnimatePresence>
 
-        {authenticated && storybook?.settings?.voiceNoteEnabled && voiceNoteUrl && (
-          <div className="fixed right-4 top-4 z-30 bg-black/60 backdrop-blur-xl border border-white/15 rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl">
-            <button
-              onClick={() => {
-                if (!voiceAudioRef.current) return;
-                if (voicePlaying) {
-                  voiceAudioRef.current.pause();
-                  setVoicePlaying(false);
-                } else {
-                  voiceAudioRef.current.play();
-                  setVoicePlaying(true);
-                }
-              }}
-              className="h-9 w-9 rounded-full bg-white/20 text-white hover:bg-white/30 flex items-center justify-center"
-              title="Play/Pause voice note"
-            >
-              {voicePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            </button>
-            <span className="text-xs text-white/90 hidden sm:inline">
-              {storybook.settings?.voiceNoteLabel || 'Voice note'}
-            </span>
-            <audio
-              ref={voiceAudioRef}
-              src={voiceNoteUrl}
-              onEnded={() => setVoicePlaying(false)}
-              className="hidden"
-            />
-          </div>
-        )}
+
 
         {/* Go To Page popup */}
         <AnimatePresence>

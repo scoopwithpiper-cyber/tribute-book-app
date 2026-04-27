@@ -1154,6 +1154,10 @@ class PersonalizationProcessor:
         # Get styling defaults
         styling_defaults = snapshot.get("stylingDefaults")
         
+        # Extract audio blocks
+        spread_blocks = snapshot.get("spread_blocks", [])
+        audio_blocks = [b for b in spread_blocks if b.get("type") == "audio"]
+        
         # Convert to flipbook
         flipbook_data = await convert_func(
             pdf_path=pdf_path,
@@ -1161,7 +1165,8 @@ class PersonalizationProcessor:
             customer_name=customer_name,
             password=password,
             styling_defaults=styling_defaults,
-            voice_note=voice_note
+            voice_note=voice_note,
+            audio_blocks=audio_blocks
         )
         
         logger.info(f"Flipbook generated for session {session['session_token']}: {flipbook_data['storybookId']}")
