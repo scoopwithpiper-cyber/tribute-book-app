@@ -1586,6 +1586,16 @@ function FormFieldPreview({ field }) {
 function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChangeFields, imageUrl, onImageUpload }) {
   const [uploading, setUploading] = useState(false);
   const [activeZone, setActiveZone] = useState('qr'); // 'qr' | 'note' | 'password'
+  const previewImgRef = useRef(null);
+
+  // Capture the displayed image dimensions so the backend can scale coordinates
+  const captureEditorDimensions = () => {
+    const img = previewImgRef.current;
+    if (img) {
+      return { _editor_width: img.clientWidth, _editor_height: img.clientHeight };
+    }
+    return {};
+  };
 
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
@@ -1613,13 +1623,23 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
   };
 
   const updateZone = (zone, updates) => {
+    const dims = captureEditorDimensions();
     onChangeConfig({
       ...config,
+      ...dims,
       [`${zone}_x`]: updates.x ?? config[`${zone}_x`],
       [`${zone}_y`]: updates.y ?? config[`${zone}_y`],
       [`${zone}_width`]: updates.width ?? config[`${zone}_width`],
       [`${zone}_height`]: updates.height ?? config[`${zone}_height`],
     });
+  };
+
+  // Also capture dimensions when the preview image loads
+  const handlePreviewImageLoad = () => {
+    const dims = captureEditorDimensions();
+    if (dims._editor_width) {
+      onChangeConfig({ ...config, ...dims });
+    }
   };
 
   return (
@@ -1690,7 +1710,7 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
           
           <div className="relative border border-gray-200 rounded-lg overflow-hidden bg-gray-100 flex justify-center">
             <div className="relative">
-              <img src={imageUrl} alt="Preview" className="max-w-full max-h-[600px]" />
+              <img ref={previewImgRef} src={imageUrl} alt="Preview" className="max-w-full max-h-[600px]" onLoad={handlePreviewImageLoad} />
               <GreetingCardZoneOverlay
                 zone={activeZone}
                 config={config}
