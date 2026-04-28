@@ -553,9 +553,16 @@ function SpreadBlockEditor() {
         
         if (isGreetingCardMode) {
           // In greeting card mode, we create a virtual spread from the greeting card image
+          // greeting_card_image may be a URL (/api/uploads/...) or a legacy file path (C:\...)
+          let gcImageUrl = tplData.greeting_card_image || '';
+          if (gcImageUrl && !gcImageUrl.startsWith('/api/')) {
+            // Legacy file path — extract filename and build URL
+            const filename = gcImageUrl.split(/[\\/]/).pop();
+            gcImageUrl = `/api/uploads/greeting_card_bases/${filename}`;
+          }
           const virtualSpread = {
             spread_id: 'greeting_card',
-            spread_image_url: tplData.greeting_card_image || '',
+            spread_image_url: gcImageUrl,
             blocks: tplData.greeting_card_blocks || []
           };
           setSpreads([virtualSpread]);
