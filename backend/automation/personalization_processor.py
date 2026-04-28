@@ -1297,13 +1297,13 @@ class PersonalizationProcessor:
                 
         if not base_image_path:
             raise ValueError("Greeting card base image not found")
-            
+
         # 2. Build font lookups
         font_id_lookup: Dict[str, str] = {}
         font_name_lookup: Dict[str, str] = {}
         try:
-            fonts = await self.db.assets.find({"type": "font"}, {"_id": 0}).to_list(100)
-            for f in fonts:
+            fonts_list = await self.db.assets.find({"type": "font"}, {"_id": 0}).to_list(100)
+            for f in fonts_list:
                 font_path = f.get("filePath")
                 if (not font_path or not Path(font_path).exists()) and f.get("storageKey"):
                     font_blob = storage.get_bytes(f["storageKey"])
@@ -1320,84 +1320,176 @@ class PersonalizationProcessor:
                     font_name_lookup[f["name"].lower()] = font_path
         except Exception as e:
             logger.warning(f"Could not fetch custom fonts for greeting card: {e}")
-            
-        # 3. Create PDF from base image
+
+        # 3. Render using Pillow — block coordinates map 1:1 to image pixels
         import qrcode
-        img_doc = fitz.open(base_image_path)
-        pdf_bytes = img_doc.convert_to_pdf()
-        img_doc.close()
-        
-        doc = fitz.open("pdf", pdf_bytes)
+        from PIL import Image as PILImage, ImageDraw, ImageFont
+
+        base_img = PILImage.open(base_image_path).convert("RGB")
+        img_w, img_h = base_img.size
+        draw = ImageDraw.Draw(base_img)
+
+        # The editor stores coordinates in image-pixel space:
+        #   block.x = canvas_x / (780 / img.naturalWidth) = canvas_x * img.naturalWidth / 780
+        # So block.x is already in image-pixel coordinates. No scaling needed.
+
+        for block in gc_blocks:
+            block_type = block.get("type", "text")
+            bx = int(float(block.get("x", 0)))
+            by = int(float(block.get("y", 0)))
+            bw = int(float(block.get("width", 200)))
+            bh = int(float(block.get("height", 50)))
+
+            if block_type == "qr_code":
+                # Generate QR Code pointing to the storybook
+                app_base_url = os.environ.get("APP_BASE_URL", "http://localhost:3000").rstrip("/")
+                full_view_url = f"{app_base_url}{customer_view_url}"
+                logger.info(f"Generating QR code for URL: {full_view_url}")
+
+                qr = qrcode.QRCode(
+                    version=1,
+                    error_correction=qrcode.constants.ERROR_CORRECT_H,
+                    box_size=10,
+                    border=1,
+                )
+                qr.add_data(full_view_url)
+                qr.make(fit=True)
+                qr_pil = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+                qr_pil = qr_pil.resize((bw, bh), PILImage.LANCZOS)
+                base_img.paste(qr_pil, (bx, by))
+                logger.info(f"QR code placed at ({bx},{by}) size ({bw}x{bh})")
+
+            elif block_type == "text":
+                # Resolve text with placeholders
+                text = self._apply_placeholders(
+                    block.get("text_template", ""), personalization_data
+                )
+                if not text.strip():
+                    continue
+
+                # Font size — stored value maps to image pixels
+                font_size = max(8, int(float(block.get("font_size", 24))))
+                color = block.get("color", "#000000")
+
+                # Resolve font
+                pil_font = None
+                font_id = block.get("font_id")
+                font_family = block.get("font_family", "Helvetica")
+
+                font_file = None
+                if font_id and font_id in font_id_lookup:
+                    candidate = font_id_lookup[font_id]
+                    if Path(candidate).exists():
+                        font_file = candidate
+                elif font_family.lower() in font_name_lookup:
+                    candidate = font_name_lookup[font_family.lower()]
+                    if Path(candidate).exists():
+                        font_file = candidate
+
+                try:
+                    if font_file:
+                        pil_font = ImageFont.truetype(font_file, font_size)
+                    else:
+                        pil_font = ImageFont.truetype("arial.ttf", font_size)
+                except Exception:
+                    try:
+                        pil_font = ImageFont.load_default()
+                    except Exception:
+                        pil_font = ImageFont.load_default()
+
+                # Draw text with word wrapping
+                alignment = block.get("alignment", "left")
+                self._draw_wrapped_text(
+                    draw, text, bx, by, bw, bh,
+                    pil_font, color, alignment
+                )
+                logger.info(f"Text block placed at ({bx},{by}): '{text[:40]}...'")
+
+            elif block_type == "image":
+                await self._render_gc_image_block(
+                    base_img, block, personalization_data, bx, by, bw, bh
+                )
+
+        # 4. Save output
+        base_img.save(str(output_path), "PNG", quality=95)
+        logger.info(f"Greeting card saved: {output_path}")
+
+        # 5. Upload to object storage
+        storage_key = storage.build_key("greeting-cards", output_filename)
+        with open(output_path, "rb") as fh:
+            storage.upload_bytes(storage_key, fh.read(), content_type="image/png")
+
+        logger.info(f"Greeting card generated: {output_path}")
+        return f"/api/uploads/greeting_cards/{output_filename}"
+
+    def _draw_wrapped_text(self, draw, text, x, y, max_width, max_height, font, color, alignment="left"):
+        """Draw text with word wrapping within a bounding box using Pillow."""
+        words = text.split()
+        lines = []
+        current_line = ""
+
+        for word in words:
+            test_line = f"{current_line} {word}".strip()
+            bbox = draw.textbbox((0, 0), test_line, font=font)
+            text_width = bbox[2] - bbox[0]
+            if text_width <= max_width:
+                current_line = test_line
+            else:
+                if current_line:
+                    lines.append(current_line)
+                current_line = word
+
+        if current_line:
+            lines.append(current_line)
+
+        # Draw each line
+        line_y = y
+        for line in lines:
+            bbox = draw.textbbox((0, 0), line, font=font)
+            line_width = bbox[2] - bbox[0]
+            line_height = bbox[3] - bbox[1]
+
+            if alignment == "center":
+                line_x = x + (max_width - line_width) / 2
+            elif alignment == "right":
+                line_x = x + max_width - line_width
+            else:
+                line_x = x
+
+            if line_y + line_height > y + max_height:
+                break  # Don't overflow the bounding box
+
+            draw.text((line_x, line_y), line, font=font, fill=color)
+            line_y += line_height + 4  # 4px line gap
+
+    async def _render_gc_image_block(self, base_img, block, personalization_data, bx, by, bw, bh):
+        """Render an image block onto the greeting card using Pillow."""
+        from PIL import Image as PILImage
         try:
-            page = doc[0]
+            allowed = block.get("allowed_fields", [])
+            if not allowed:
+                return
+            field_key = allowed[0]
+            img_value = personalization_data.get(field_key, "")
+            if not img_value:
+                return
             
-            # Compute scaling factors
-            # In SpreadBlockEditor, max width was 780
-            EDITOR_MAX_WIDTH = 780.0
-            pix_w = page.rect.width
-            pix_h = page.rect.height
+            img_data = None
+            if img_value.startswith("/api/"):
+                local_path = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) / img_value.lstrip("/").replace("/api/", "", 1)
+                if local_path.exists():
+                    img_data = local_path.read_bytes()
+            if not img_data and img_value.startswith("http"):
+                import urllib.request
+                img_data = urllib.request.urlopen(img_value).read()
             
-            scale = pix_w / EDITOR_MAX_WIDTH
-            sx = scale
-            sy = scale
-            
-            for block in gc_blocks:
-                block_type = block.get("type", "text")
-                bx = float(block.get("x", 0)) * sx
-                by = float(block.get("y", 0)) * sy
-                bw = float(block.get("width", 200)) * sx
-                bh = float(block.get("height", 50)) * sy
-                
-                if block_type == "text":
-                    await self._render_text_block(
-                        page, block, personalization_data,
-                        bx, by, bw, bh, sx,
-                        font_id_lookup, font_name_lookup
-                    )
-                elif block_type == "image":
-                    await self._render_image_block(
-                        page, block, personalization_data,
-                        bx, by, bw, bh
-                    )
-                elif block_type == "qr_code":
-                    # Generate QR Code
-                    app_base_url = os.environ.get("APP_BASE_URL", "http://localhost:3000").rstrip("/")
-                    full_view_url = f"{app_base_url}{customer_view_url}"
-                    qr = qrcode.QRCode(
-                        version=1,
-                        error_correction=qrcode.constants.ERROR_CORRECT_H,
-                        box_size=10,
-                        border=0,
-                    )
-                    qr.add_data(full_view_url)
-                    qr.make(fit=True)
-                    qr_img = qr.make_image(fill_color="black", back_color="white").convert('RGB')
-                    
-                    qr_bytes_io = io.BytesIO()
-                    qr_img.save(qr_bytes_io, format="PNG")
-                    qr_bytes = qr_bytes_io.getvalue()
-                    
-                    rect = fitz.Rect(bx, by, bx + bw, by + bh)
-                    page.insert_image(rect, stream=qr_bytes)
-                    
-            # 4. Render back to image
-            pix = page.get_pixmap(dpi=300) # high quality
-            pix.save(str(output_path))
-            
-            # 5. Upload to object storage
-            storage_key = storage.build_key("greeting-cards", output_filename)
-            with open(output_path, "rb") as fh:
-                storage.upload_bytes(storage_key, fh.read(), content_type="image/png")
-            
-            logger.info(f"Greeting card generated with PyMuPDF: {output_path}")
-            return f"/api/uploads/greeting_cards/{output_filename}"
-            
-        finally:
-            doc.close()
-            # Cleanup temp base if created
-            if gc_storage_key and 'temp_base' in base_image_path and os.path.exists(base_image_path):
-                os.remove(base_image_path)
-    
+            if img_data:
+                overlay = PILImage.open(io.BytesIO(img_data)).convert("RGB")
+                overlay = overlay.resize((bw, bh), PILImage.LANCZOS)
+                base_img.paste(overlay, (bx, by))
+        except Exception as e:
+            logger.warning(f"Could not render image block for greeting card: {e}")
+
     async def _cleanup_pdf(self, pdf_path: str):
         """Delete personalized PDF to save storage"""
         try:

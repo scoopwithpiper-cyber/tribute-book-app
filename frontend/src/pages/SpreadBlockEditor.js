@@ -17,7 +17,7 @@ const STORYBOOK_PASSWORD_FIELD = {
   field_key: 'view_password',
   label: 'Password for your storybook link',
   type: 'password',
-  required: true,
+  required: false,
   placeholder: '',
   help_text: '',
   max_length: 50,
@@ -29,7 +29,7 @@ const STORYBOOK_VOICE_NOTE_FIELD = {
   field_key: 'voice_note',
   label: 'Voice note',
   type: 'audio',
-  required: true,
+  required: false,
   placeholder: '',
   help_text: '',
   options: [],
@@ -39,10 +39,10 @@ const STORYBOOK_VOICE_NOTE_FIELD = {
 const normalizeSystemField = (field) => {
   if (!field) return field;
   if (field.field_key === STORYBOOK_PASSWORD_FIELD.field_key) {
-    return { ...STORYBOOK_PASSWORD_FIELD };
+    return { ...STORYBOOK_PASSWORD_FIELD, required: field.required ?? false };
   }
   if (field.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key) {
-    return { ...STORYBOOK_VOICE_NOTE_FIELD };
+    return { ...STORYBOOK_VOICE_NOTE_FIELD, required: field.required ?? false };
   }
   return field;
 };
@@ -1665,8 +1665,12 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
     return { field_key: key || '', label: '', type: 'text', required: true, placeholder: '', help_text: '', max_length: '', options: '' };
   }
 
-  const hasPasswordField = fields.some((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
-  const hasVoiceNoteField = fields.some((f) => f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key);
+  const passwordField = fields.find((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
+  const voiceNoteField = fields.find((f) => f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key);
+  const hasPasswordField = !!passwordField;
+  const hasVoiceNoteField = !!voiceNoteField;
+  const passwordRequired = passwordField?.required ?? false;
+  const voiceNoteRequired = voiceNoteField?.required ?? false;
   const userFields = fields.filter(
     (f) => !(
       f.is_system_field ||
@@ -1677,14 +1681,16 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   const mergeFields = (
     nextUserFields,
     includePassword = hasPasswordField,
-    includeVoiceNote = hasVoiceNoteField
+    includeVoiceNote = hasVoiceNoteField,
+    pwRequired = passwordRequired,
+    vnRequired = voiceNoteRequired
   ) => {
     const merged = [...nextUserFields];
     if (includePassword) {
-      merged.push(STORYBOOK_PASSWORD_FIELD);
+      merged.push({ ...STORYBOOK_PASSWORD_FIELD, required: pwRequired });
     }
     if (includeVoiceNote) {
-      merged.push(STORYBOOK_VOICE_NOTE_FIELD);
+      merged.push({ ...STORYBOOK_VOICE_NOTE_FIELD, required: vnRequired });
     }
     return merged;
   };
@@ -1767,13 +1773,25 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
   };
 
   const togglePasswordField = async (enabled) => {
-    const merged = mergeFields(userFields, enabled, hasVoiceNoteField);
+    const merged = mergeFields(userFields, enabled, hasVoiceNoteField, passwordRequired, voiceNoteRequired);
     setFields(merged);
     await onSave(merged);
   };
 
   const toggleVoiceNoteField = async (enabled) => {
-    const merged = mergeFields(userFields, hasPasswordField, enabled);
+    const merged = mergeFields(userFields, hasPasswordField, enabled, passwordRequired, voiceNoteRequired);
+    setFields(merged);
+    await onSave(merged);
+  };
+
+  const togglePasswordRequired = async (required) => {
+    const merged = mergeFields(userFields, hasPasswordField, hasVoiceNoteField, required, voiceNoteRequired);
+    setFields(merged);
+    await onSave(merged);
+  };
+
+  const toggleVoiceNoteRequired = async (required) => {
+    const merged = mergeFields(userFields, hasPasswordField, hasVoiceNoteField, passwordRequired, required);
     setFields(merged);
     await onSave(merged);
   };
@@ -1800,10 +1818,21 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
               <div>
                 <p className="text-xs font-medium text-gray-700">Show storybook password field</p>
                 <p className="text-xs text-gray-500">
-                  Enable optional password input on personalization form.
+                  Enable password input on personalization form.
                 </p>
               </div>
             </label>
+            {hasPasswordField && (
+              <label className="flex items-center gap-2 cursor-pointer ml-5.5 mt-1.5 pl-1" style={{marginLeft: '22px'}}>
+                <input
+                  type="checkbox"
+                  checked={passwordRequired}
+                  onChange={e => togglePasswordRequired(e.target.checked)}
+                  className="w-3 h-3 text-red-500 rounded"
+                />
+                <span className="text-xs text-gray-600">Mandatory</span>
+              </label>
+            )}
           </div>
           <div className="p-2.5 bg-gray-50 border border-gray-200 rounded-lg">
             <label className="flex items-start gap-2 cursor-pointer">
@@ -1817,6 +1846,17 @@ function FieldDefinitionsPanel({ fieldDefs, onSave, defaultKey, onClearDefaultKe
                 <p className="text-xs font-medium text-gray-700">Show voice note field</p>
               </div>
             </label>
+            {hasVoiceNoteField && (
+              <label className="flex items-center gap-2 cursor-pointer mt-1.5" style={{marginLeft: '22px'}}>
+                <input
+                  type="checkbox"
+                  checked={voiceNoteRequired}
+                  onChange={e => toggleVoiceNoteRequired(e.target.checked)}
+                  className="w-3 h-3 text-red-500 rounded"
+                />
+                <span className="text-xs text-gray-600">Mandatory</span>
+              </label>
+            )}
           </div>
 
           {userFields.map((field, idx) => (
