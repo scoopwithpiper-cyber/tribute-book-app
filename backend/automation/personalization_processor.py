@@ -1272,11 +1272,23 @@ class PersonalizationProcessor:
         output_filename = f"card_{session_token}.png"
         output_path = greeting_cards_dir / output_filename
         
-        # 1. Resolve base image path
+        # 1. Resolve base image path — gc_image may be a URL like /api/uploads/...
+        #    or an absolute/relative file path (legacy). Try multiple strategies.
         base_image_path = None
-        if gc_image and os.path.exists(str(backend_root / gc_image.lstrip("/"))):
-            base_image_path = str(backend_root / gc_image.lstrip("/"))
-        elif gc_storage_key:
+        if gc_image:
+            candidates = [gc_image]
+            # If it looks like a URL path, strip /api/ to get the local relative path
+            if gc_image.startswith("/api/"):
+                candidates.append(gc_image[len("/api/"):])
+            for candidate in candidates:
+                resolved = backend_root / candidate.lstrip("/")
+                if os.path.exists(str(resolved)):
+                    base_image_path = str(resolved)
+                    break
+            # Also try as an absolute path (legacy)
+            if not base_image_path and os.path.isabs(gc_image) and os.path.exists(gc_image):
+                base_image_path = gc_image
+        if not base_image_path and gc_storage_key:
             blob = storage.get_bytes(gc_storage_key)
             if blob:
                 temp_base_path = greeting_cards_dir / f"temp_base_{session_token}.png"

@@ -84,6 +84,7 @@ class PersonalizationSessionManager:
             stylingDefaults=template.get("stylingDefaults"),
             greeting_card_image=template.get("greeting_card_image"),
             greeting_card_storage_key=template.get("greeting_card_storage_key"),
+            greeting_card_blocks=template.get("greeting_card_blocks", []),
             greeting_card_config=template.get("greeting_card_config"),
             greeting_card_fields=template.get("greeting_card_fields", [])
         )

@@ -2754,12 +2754,13 @@ async def upload_greeting_card_image(template_id: str, file: UploadFile = File(.
         # Upload to object storage
         storage_key = storage.build_key("greeting-card-bases", filename)
         storage.upload_bytes(storage_key, content, content_type=file.content_type)
+        image_url = f"/api/uploads/greeting_card_bases/{filename}"
 
         # Update template
         await db.templates.update_one(
             {"id": template_id},
             {"$set": {
-                "greeting_card_image": str(file_path),
+                "greeting_card_image": image_url,
                 "greeting_card_storage_key": storage_key,
                 "updatedAt": datetime.now(timezone.utc).isoformat()
             }}

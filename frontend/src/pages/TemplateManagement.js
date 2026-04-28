@@ -1665,7 +1665,7 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
           
           <div className="flex justify-center p-8 border border-gray-200 rounded-lg bg-gray-50 border-dashed">
             <button
-              onClick={() => navigate(`/admin/templates/${templateId}/editor?mode=greeting_card`)}
+              onClick={() => navigate(`/admin/templates/${templateId}/spread-editor?mode=greeting_card`)}
               className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors shadow-sm font-medium"
             >
               <Palette size={18} />

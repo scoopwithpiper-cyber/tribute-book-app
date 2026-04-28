@@ -858,7 +858,8 @@ function SpreadBlockEditor() {
         { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(blocksToSave) }
       );
       if (!res.ok) throw new Error();
-      toast.success(`Saved ${blocksToSave.length} block${blocksToSave.length !== 1 ? 's' : ''} for page ${currentSpreadId + 1}`);
+      const label = currentSpreadId === 'greeting_card' ? 'greeting card' : `page ${currentSpreadId + 1}`;
+      toast.success(`Saved ${blocksToSave.length} block${blocksToSave.length !== 1 ? 's' : ''} for ${label}`);
     } catch {
       toast.error('Failed to save blocks');
     } finally {
@@ -923,7 +924,7 @@ function SpreadBlockEditor() {
           <div>
             <h1 className="font-semibold text-gray-900 text-sm leading-tight">{template?.title || 'Template'}</h1>
             <p className="text-xs text-gray-400">
-              Spread Editor · {totalBlocks} blocks · {fieldDefs.length} fields
+              {isGreetingCardMode ? 'Greeting Card Editor' : 'Spread Editor'} · {totalBlocks} blocks · {fieldDefs.length} fields
             </p>
           </div>
         </div>
