@@ -2746,14 +2746,19 @@ async def upload_greeting_card_image(template_id: str, file: UploadFile = File(.
 
         ext = Path(file.filename).suffix.lower() or ".png"
         filename = f"greeting_{template_id}{ext}"
-        file_path = GREETING_CARD_BASE_DIR / filename
 
-        async with aiofiles.open(file_path, 'wb') as f:
-            await f.write(content)
-
-        # Upload to object storage
+        # Upload to object storage (primary — always do this first)
         storage_key = storage.build_key("greeting-card-bases", filename)
         storage.upload_bytes(storage_key, content, content_type=file.content_type)
+
+        # Try local file write (optional — may fail on read-only filesystems)
+        try:
+            file_path = GREETING_CARD_BASE_DIR / filename
+            async with aiofiles.open(file_path, 'wb') as f:
+                await f.write(content)
+        except Exception:
+            logger.info("Local file write skipped (read-only filesystem)")
+
         image_url = f"/api/uploads/greeting_card_bases/{filename}"
 
         # Update template
