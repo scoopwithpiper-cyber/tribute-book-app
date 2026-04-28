@@ -352,7 +352,7 @@ function TemplateCard({ template, onStatusChange, onDelete, onViewDetails, getSt
 function FieldMapperModal({ template, onClose }) {
   const [fieldMappings, setFieldMappings] = useState(template.fieldMappings || []);
   const [fieldDefinitions, setFieldDefinitions] = useState(
-    (template.field_definitions || []).map(normalizeSystemField)
+    (template.field_definitions || []).map(normalizeSystemField2)
   );
   const [stylingDefaults, setStylingDefaults] = useState(template.stylingDefaults || {
     fontId: null,
@@ -1005,7 +1005,7 @@ const STORYBOOK_PASSWORD_FIELD = {
   field_key: 'view_password',
   label: 'Password for your storybook link',
   type: 'password',
-  required: true,
+  required: false,
   placeholder: '',
   help_text: '',
   is_system_field: true
@@ -1014,18 +1014,18 @@ const STORYBOOK_VOICE_NOTE_FIELD = {
   field_key: 'voice_note',
   label: 'Voice note',
   type: 'audio',
-  required: true,
+  required: false,
   placeholder: '',
   help_text: '',
   is_system_field: true
 };
-const normalizeSystemField = (field) => {
+const normalizeSystemField2 = (field) => {
   if (!field) return field;
   if (field.field_key === STORYBOOK_PASSWORD_FIELD.field_key) {
-    return { ...STORYBOOK_PASSWORD_FIELD };
+    return { ...STORYBOOK_PASSWORD_FIELD, required: field.required ?? false };
   }
   if (field.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key) {
-    return { ...STORYBOOK_VOICE_NOTE_FIELD };
+    return { ...STORYBOOK_VOICE_NOTE_FIELD, required: field.required ?? false };
   }
   return field;
 };
@@ -1049,8 +1049,12 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
     };
   }
 
-  const hasPasswordField = fieldDefinitions.some((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
-  const hasVoiceNoteField = fieldDefinitions.some((f) => f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key);
+  const passwordFieldDef = fieldDefinitions.find((f) => f.field_key === STORYBOOK_PASSWORD_FIELD.field_key);
+  const voiceNoteFieldDef = fieldDefinitions.find((f) => f.field_key === STORYBOOK_VOICE_NOTE_FIELD.field_key);
+  const hasPasswordField = !!passwordFieldDef;
+  const hasVoiceNoteField = !!voiceNoteFieldDef;
+  const passwordRequired = passwordFieldDef?.required ?? false;
+  const voiceNoteRequired = voiceNoteFieldDef?.required ?? false;
   const userFieldDefinitions = fieldDefinitions.filter(
     (f) => !(
       f.is_system_field ||
@@ -1062,23 +1066,31 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
   const mergeFields = (
     userFields,
     includePassword = hasPasswordField,
-    includeVoiceNote = hasVoiceNoteField
+    includeVoiceNote = hasVoiceNoteField,
+    pwReq = passwordRequired,
+    vnReq = voiceNoteRequired
   ) => {
     const merged = [...userFields];
     if (includePassword) {
-      merged.push(STORYBOOK_PASSWORD_FIELD);
+      merged.push({ ...STORYBOOK_PASSWORD_FIELD, required: pwReq });
     }
     if (includeVoiceNote) {
-      merged.push(STORYBOOK_VOICE_NOTE_FIELD);
+      merged.push({ ...STORYBOOK_VOICE_NOTE_FIELD, required: vnReq });
     }
     return merged;
   };
 
   const setPasswordEnabled = (enabled) => {
-    onChange(mergeFields(userFieldDefinitions, enabled));
+    onChange(mergeFields(userFieldDefinitions, enabled, hasVoiceNoteField, passwordRequired, voiceNoteRequired));
   };
   const setVoiceNoteEnabled = (enabled) => {
-    onChange(mergeFields(userFieldDefinitions, hasPasswordField, enabled));
+    onChange(mergeFields(userFieldDefinitions, hasPasswordField, enabled, passwordRequired, voiceNoteRequired));
+  };
+  const setPasswordRequired = (req) => {
+    onChange(mergeFields(userFieldDefinitions, hasPasswordField, hasVoiceNoteField, req, voiceNoteRequired));
+  };
+  const setVoiceNoteRequired = (req) => {
+    onChange(mergeFields(userFieldDefinitions, hasPasswordField, hasVoiceNoteField, passwordRequired, req));
   };
 
   const openAdd = () => {
@@ -1223,10 +1235,21 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
           <div>
             <p className="text-sm font-medium text-gray-700">Show storybook password field</p>
             <p className="text-xs text-gray-500">
-              When enabled, customers will see an optional password field in personalization form.
+              When enabled, customers will see a password field in personalization form.
             </p>
           </div>
         </label>
+        {hasPasswordField && (
+          <label className="flex items-center gap-2 cursor-pointer mt-2" style={{marginLeft: '24px'}}>
+            <input
+              type="checkbox"
+              checked={passwordRequired}
+              onChange={e => setPasswordRequired(e.target.checked)}
+              className="w-3.5 h-3.5 text-red-500 rounded"
+            />
+            <span className="text-xs text-gray-600 font-medium">Mandatory</span>
+          </label>
+        )}
       </div>
       <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
         <label className="flex items-start gap-2 cursor-pointer">
@@ -1241,6 +1264,17 @@ function FieldDefinitionsEditor({ fieldDefinitions, onChange, spreadBlocks = [] 
             <p className="text-sm font-medium text-gray-700">Show voice note field</p>
           </div>
         </label>
+        {hasVoiceNoteField && (
+          <label className="flex items-center gap-2 cursor-pointer mt-2" style={{marginLeft: '24px'}}>
+            <input
+              type="checkbox"
+              checked={voiceNoteRequired}
+              onChange={e => setVoiceNoteRequired(e.target.checked)}
+              className="w-3.5 h-3.5 text-red-500 rounded"
+            />
+            <span className="text-xs text-gray-600 font-medium">Mandatory</span>
+          </label>
+        )}
       </div>
 
       {userFieldDefinitions.length > 0 ? (
@@ -1679,6 +1713,9 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
 }
 
 function GreetingCardFieldEditor({ fields, onChange }) {
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newField, setNewField] = useState({ field_key: '', label: '', type: 'text' });
+
   // Initialize with default fields if empty
   useEffect(() => {
     if (!fields || fields.length === 0) {
@@ -1695,6 +1732,43 @@ function GreetingCardFieldEditor({ fields, onChange }) {
     onChange(newFields);
   };
 
+  const deleteField = (index) => {
+    const newFields = fields.filter((_, i) => i !== index);
+    onChange(newFields);
+  };
+
+  const moveField = (index, direction) => {
+    const target = index + direction;
+    if (target < 0 || target >= fields.length) return;
+    const newFields = [...fields];
+    [newFields[index], newFields[target]] = [newFields[target], newFields[index]];
+    onChange(newFields);
+  };
+
+  const addField = () => {
+    if (!newField.field_key.trim() || !newField.label.trim()) {
+      toast.error('Field key and label are required');
+      return;
+    }
+    const key = newField.field_key.trim().toLowerCase().replace(/\s+/g, '_');
+    if (fields.some(f => f.field_key === key)) {
+      toast.error(`Field key "${key}" already exists`);
+      return;
+    }
+    onChange([...fields, {
+      field_key: key,
+      label: newField.label.trim(),
+      type: newField.type,
+      placeholder: '',
+      help_text: '',
+      required: false,
+      show_on_form: true
+    }]);
+    setNewField({ field_key: '', label: '', type: 'text' });
+    setShowAddForm(false);
+    toast.success('Field added');
+  };
+
   if (!fields || fields.length === 0) return null;
 
   return (
@@ -1703,23 +1777,41 @@ function GreetingCardFieldEditor({ fields, onChange }) {
         <div key={idx} className="border border-gray-200 rounded-lg p-4 bg-gray-50">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-lg ${idx === 0 ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                {idx === 0 ? <Type size={18} /> : <Settings size={18} />}
+              {/* Reorder arrows */}
+              <div className="flex flex-col gap-0.5">
+                <button onClick={() => moveField(idx, -1)} disabled={idx === 0} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-20">
+                  <ChevronUp size={14} />
+                </button>
+                <button onClick={() => moveField(idx, fields.length - 1 === idx ? 0 : 1)} disabled={idx === fields.length - 1} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-20">
+                  <ChevronDown size={14} />
+                </button>
+              </div>
+              <div className={`p-2 rounded-lg ${field.type === 'textarea' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                <Type size={18} />
               </div>
               <div>
                 <h4 className="font-medium text-gray-900">{field.label || 'Untitled Field'}</h4>
                 <p className="text-xs text-gray-500 font-mono">{field.field_key}</p>
               </div>
             </div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={field.show_on_form}
-                onChange={(e) => updateField(idx, { show_on_form: e.target.checked })}
-                className="w-4 h-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500"
-              />
-              <span className="text-sm text-gray-700">Show on form</span>
-            </label>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={field.show_on_form}
+                  onChange={(e) => updateField(idx, { show_on_form: e.target.checked })}
+                  className="w-4 h-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500"
+                />
+                <span className="text-sm text-gray-700">Show on form</span>
+              </label>
+              <button
+                onClick={() => deleteField(idx)}
+                className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                title="Delete field"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -1775,6 +1867,62 @@ function GreetingCardFieldEditor({ fields, onChange }) {
           </div>
         </div>
       ))}
+
+      {/* Add field form */}
+      {showAddForm ? (
+        <div className="border-2 border-dashed border-purple-300 rounded-lg p-4 bg-purple-50">
+          <h4 className="text-sm font-medium text-purple-800 mb-3">Add New Greeting Card Field</h4>
+          <div className="grid grid-cols-3 gap-3 mb-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1">Field Key</label>
+              <input
+                type="text"
+                value={newField.field_key}
+                onChange={(e) => setNewField(p => ({ ...p, field_key: e.target.value }))}
+                placeholder="e.g. recipient_name"
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1">Label</label>
+              <input
+                type="text"
+                value={newField.label}
+                onChange={(e) => setNewField(p => ({ ...p, label: e.target.value }))}
+                placeholder="e.g. Recipient Name"
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1">Type</label>
+              <select
+                value={newField.type}
+                onChange={(e) => setNewField(p => ({ ...p, type: e.target.value }))}
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
+              >
+                <option value="text">Text Input</option>
+                <option value="textarea">Textarea</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={addField} className="px-4 py-1.5 bg-purple-600 text-white text-sm rounded-lg hover:bg-purple-700 transition-colors">
+              Add
+            </button>
+            <button onClick={() => setShowAddForm(false)} className="px-4 py-1.5 bg-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-300 transition-colors">
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => setShowAddForm(true)}
+          className="w-full p-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-purple-400 hover:text-purple-600 hover:bg-purple-50 transition-colors flex items-center justify-center gap-2"
+        >
+          <Plus size={16} />
+          Add Greeting Card Field
+        </button>
+      )}
     </div>
   );
 }

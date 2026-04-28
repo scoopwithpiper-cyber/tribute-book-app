@@ -798,74 +798,59 @@ function PersonalizationForm() {
           {/* Form - Only show if not complete */}
           {!generationComplete && (
             <form onSubmit={handleSubmit} className="p-6 space-y-6">
-              {/* User-defined fields */}
-              {userFields.map(field => (
-                <FieldInput
-                  key={field.field_key}
-                  field={field}
-                  value={formData[field.field_key]}
-                  error={formErrors[field.field_key]}
-                  disabled={isLocked}
-                  uploading={uploadingField === field.field_key}
-                  onChange={(value) => handleInputChange(field.field_key, value)}
-                  onUpload={(file) => {
-                    if (field.type === 'audio') {
-                      handleAudioUpload(field.field_key, file);
-                    } else {
-                      handleImageUpload(field.field_key, file);
-                    }
-                  }}
-                  onRemoveImage={() => handleRemoveImage(field.field_key)}
-                  token={token}
-                />
-              ))}
-
-              {/* Greeting Card specific fields */}
-              {session?.greeting_card_fields?.filter(f => f.show_on_form).length > 0 && (
-                <div className="border-t border-gray-100 pt-6 mt-6">
-                  <h3 className="text-sm font-medium text-gray-500 mb-4 flex items-center gap-2">
-                    <Gift className="w-4 h-4" />
-                    Greeting Card Details
+              {/* Section 1: Storybook Personalization */}
+              {fieldDefinitions.length > 0 && (
+                <div>
+                  <h3 className="text-sm font-semibold text-purple-700 mb-4 flex items-center gap-2 uppercase tracking-wider">
+                    <BookOpen className="w-4 h-4" />
+                    Storybook Personalization
                   </h3>
-                  {session.greeting_card_fields.filter(f => f.show_on_form).map(field => (
-                    <FieldInput
-                      key={field.field_key}
-                      field={field}
-                      value={formData[field.field_key]}
-                      error={formErrors[field.field_key]}
-                      disabled={isLocked}
-                      uploading={uploadingField === field.field_key}
-                      onChange={(value) => handleInputChange(field.field_key, value)}
-                      token={token}
-                    />
-                  ))}
+                  <div className="space-y-5">
+                    {fieldDefinitions.map(field => (
+                      <FieldInput
+                        key={field.field_key}
+                        field={field}
+                        value={formData[field.field_key]}
+                        error={formErrors[field.field_key]}
+                        disabled={isLocked}
+                        uploading={uploadingField === field.field_key}
+                        onChange={(value) => handleInputChange(field.field_key, value)}
+                        onUpload={(file) => {
+                          if (field.type === 'audio') {
+                            handleAudioUpload(field.field_key, file);
+                          } else {
+                            handleImageUpload(field.field_key, file);
+                          }
+                        }}
+                        onRemoveImage={() => handleRemoveImage(field.field_key)}
+                        token={token}
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
-              
-              {/* System fields (like password) - shown in a separate section */}
-              {systemFields.length > 0 && !isLocked && (
-                <div className="border-t border-gray-100 pt-6 mt-6">
-                  <h3 className="text-sm font-medium text-gray-500 mb-4">Additional Settings</h3>
-                  {systemFields.map(field => (
-                    <FieldInput
-                      key={field.field_key}
-                      field={field}
-                      value={formData[field.field_key]}
-                      error={formErrors[field.field_key]}
-                      disabled={isLocked}
-                      uploading={uploadingField === field.field_key}
-                      onChange={(value) => handleInputChange(field.field_key, value)}
-                      onUpload={(file) => {
-                        if (field.type === 'audio') {
-                          handleAudioUpload(field.field_key, file);
-                        } else {
-                          handleImageUpload(field.field_key, file);
-                        }
-                      }}
-                      onRemoveImage={() => handleRemoveImage(field.field_key)}
-                      token={token}
-                    />
-                  ))}
+
+              {/* Section 2: Greeting Card Personalization */}
+              {session?.greeting_card_fields?.filter(f => f.show_on_form).length > 0 && (
+                <div className="border-t border-gray-200 pt-6 mt-6">
+                  <h3 className="text-sm font-semibold text-amber-700 mb-4 flex items-center gap-2 uppercase tracking-wider">
+                    <Gift className="w-4 h-4" />
+                    Greeting Card Personalization
+                  </h3>
+                  <div className="space-y-5">
+                    {session.greeting_card_fields.filter(f => f.show_on_form).map(field => (
+                      <FieldInput
+                        key={field.field_key}
+                        field={field}
+                        value={formData[field.field_key]}
+                        error={formErrors[field.field_key]}
+                        disabled={isLocked}
+                        uploading={uploadingField === field.field_key}
+                        onChange={(value) => handleInputChange(field.field_key, value)}
+                        token={token}
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
               
