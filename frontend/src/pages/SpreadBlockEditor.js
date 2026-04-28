@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Stage, Layer, Text, Transformer, Rect, Image as KonvaImage, Group } from 'react-konva';
 import useImage from 'use-image';
 import {
   ChevronLeft, Plus, Trash2, Eye, EyeOff, Save, Loader2,
   AlignLeft, AlignCenter, AlignRight, Bold, Italic, Type,
   Layers, MousePointer, Info, X, ZoomIn, Download, RefreshCw,
-  ChevronUp, ChevronDown, Settings, Image as ImageIcon, Mic
+  ChevronUp, ChevronDown, Settings, Image as ImageIcon, Mic, QrCode
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -379,6 +379,109 @@ function AudioBlock({ block, scale, isSelected, onSelect, onChange, isPreview })
 }
 
 // ── Background Image Component ─────────────────────────────────────────────────
+function QrBlock({ block, scale, isSelected, onSelect, onChange, isPreview }) {
+  const shapeRef = useRef(null);
+  const transformerRef = useRef(null);
+
+  useEffect(() => {
+    if (isSelected && transformerRef.current && shapeRef.current) {
+      transformerRef.current.nodes([shapeRef.current]);
+      transformerRef.current.getLayer().batchDraw();
+    }
+  }, [isSelected]);
+
+  const handleDragEnd = (e) => {
+    const node = e.target;
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+    });
+  };
+
+  const handleTransformEnd = () => {
+    const node = shapeRef.current;
+    if (!node) return;
+
+    const scaleX = node.scaleX();
+    const scaleY = node.scaleY();
+    node.scaleX(1);
+    node.scaleY(1);
+
+    const newWidth = Math.max(50, node.width() * scaleX);
+    const newHeight = Math.max(50, node.height() * scaleY);
+
+    onChange({
+      ...block,
+      x: Math.round(node.x() / scale),
+      y: Math.round(node.y() / scale),
+      width: Math.round(newWidth / scale),
+      height: Math.round(newHeight / scale),
+      rotation: Math.round(node.rotation() || 0),
+    });
+  };
+
+  return (
+    <>
+      <Group
+        ref={shapeRef}
+        x={(block.x || 0) * scale}
+        y={(block.y || 0) * scale}
+        width={Math.max(50, (block.width || 150) * scale)}
+        height={Math.max(50, (block.height || 150) * scale)}
+        rotation={block.rotation || 0}
+        draggable={!isPreview}
+        onClick={() => onSelect(block)}
+        onTap={() => onSelect(block)}
+        onDragEnd={handleDragEnd}
+        onTransformEnd={handleTransformEnd}
+      >
+        <Rect
+          width={Math.max(50, (block.width || 150) * scale)}
+          height={Math.max(50, (block.height || 150) * scale)}
+          fill="#f3f4f6"
+          stroke={isSelected ? "#10b981" : "#d1d5db"}
+          strokeWidth={isSelected ? 2 : 1}
+          dash={[5, 5]}
+        />
+        {/* Simple QR Code placeholder */}
+        <Rect
+          x={10 * scale} y={10 * scale}
+          width={Math.max(10, (block.width || 150) * scale - 20 * scale)}
+          height={Math.max(10, (block.height || 150) * scale - 20 * scale)}
+          fill="#9ca3af"
+        />
+        <Text
+          x={5} y={5}
+          text="QR Code"
+          fontSize={12 * scale}
+          fontFamily="sans-serif"
+          fill="#ffffff"
+          width={Math.max(50, (block.width || 150) * scale)}
+          align="center"
+          verticalAlign="middle"
+          height={Math.max(50, (block.height || 150) * scale)}
+        />
+      </Group>
+      {isSelected && !isPreview && (
+        <Transformer
+          ref={transformerRef}
+          boundBoxFunc={(oldBox, newBox) => {
+            if (newBox.width < 50 || newBox.height < 50) return oldBox;
+            return newBox;
+          }}
+          borderStroke="#10b981"
+          anchorStroke="#10b981"
+          anchorFill="#ffffff"
+          anchorSize={8}
+          rotateEnabled={true}
+          enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
+        />
+      )}
+    </>
+  );
+}
+
 function BackgroundImage({ url, width, height }) {
   const [image] = useImage(url, 'anonymous');
   
@@ -398,6 +501,8 @@ function BackgroundImage({ url, width, height }) {
 function SpreadBlockEditor() {
   const { templateId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isGreetingCardMode = new URLSearchParams(location.search).get('mode') === 'greeting_card';
 
   // Core state
   const [template, setTemplate] = useState(null);
@@ -445,9 +550,27 @@ function SpreadBlockEditor() {
         ]);
         const spreadsData = await spreadsRes.json();
         const tplData = await tplRes.json();
-        setSpreads(spreadsData.spreads || []);
+        
+        if (isGreetingCardMode) {
+          // In greeting card mode, we create a virtual spread from the greeting card image
+          const virtualSpread = {
+            spread_id: 'greeting_card',
+            spread_image_url: tplData.greeting_card_image || '',
+            blocks: tplData.greeting_card_blocks || []
+          };
+          setSpreads([virtualSpread]);
+          setCurrentSpreadId('greeting_card');
+        } else {
+          setSpreads(spreadsData.spreads || []);
+        }
+        
         setTemplate(tplData);
-        setFieldDefs((tplData.field_definitions || []).map(normalizeSystemField));
+        // Combine template field definitions with greeting card specific fields if in GC mode
+        let fields = tplData.field_definitions || [];
+        if (isGreetingCardMode && tplData.greeting_card_fields) {
+           fields = [...fields, ...tplData.greeting_card_fields];
+        }
+        setFieldDefs(fields.map(normalizeSystemField));
       } catch {
         toast.error('Failed to load template');
       } finally {
@@ -455,7 +578,7 @@ function SpreadBlockEditor() {
       }
     };
     load();
-  }, [templateId]);
+  }, [templateId, isGreetingCardMode]);
 
   // ── Load Custom Fonts ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -588,6 +711,30 @@ function SpreadBlockEditor() {
       height: 60,
       text_template: '[voice_note]',
       allowed_fields: ['voice_note'],
+      rotation: 0,
+      z_index: 1,
+    };
+
+    setSpreads(prev => prev.map(s =>
+      s.spread_id === currentSpreadId
+        ? { ...s, blocks: [...(s.blocks || []), block] }
+        : s
+    ));
+    setSelectedBlockId(block.block_id);
+    setRightTab('block');
+  };
+
+  const addQrBlock = () => {
+    const block = {
+      spread_id: currentSpreadId,
+      block_id: genId(),
+      type: 'qr_code',
+      x: Math.round(canvasWidth / 2 / scale) - 75,
+      y: Math.round(canvasHeight / 2 / scale) - 75,
+      width: 150,
+      height: 150,
+      text_template: '',
+      allowed_fields: [],
       rotation: 0,
       z_index: 1,
     };
@@ -825,59 +972,57 @@ function SpreadBlockEditor() {
       {/* ── Main 3-column layout ── */}
       <div className="flex flex-1 overflow-hidden">
 
-        {/* Left: Spread List */}
-        <div className="w-40 bg-white border-r border-gray-200 flex flex-col overflow-hidden flex-shrink-0">
-          <div className="px-3 py-2 border-b border-gray-100">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Pages</p>
-          </div>
-          <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
-            {spreads.map(spread => (
-              <button
-                key={spread.spread_id}
-                onClick={() => {
-                  setCurrentSpreadId(spread.spread_id);
-                  setSelectedBlockId(null);
-                }}
-                className={`w-full rounded-lg border-2 transition-all p-1 text-left ${
-                  currentSpreadId === spread.spread_id
-                    ? 'border-purple-500 bg-purple-50'
-                    : 'border-gray-100 hover:border-purple-200 hover:bg-gray-50'
-                }`}
-                data-testid={`spread-${spread.spread_id}`}
-              >
-                <div className="w-full aspect-video bg-gray-100 rounded overflow-hidden mb-1">
-                  {spread.spread_image_url ? (
-                    <img
-                      src={`${API_URL}${spread.spread_image_url}`}
-                      alt={`Page ${spread.spread_id + 1}`}
-                      className="w-full h-full object-cover"
-                      crossOrigin="anonymous"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Layers size={14} className="text-gray-300" />
-                    </div>
-                  )}
+        {/* Left: Spread List (Hidden in Greeting Card Mode) */}
+        {/* Left: Spread List (Hidden in Greeting Card Mode) */}
+        {!isGreetingCardMode && (
+          <div className="w-40 bg-white border-r border-gray-200 flex flex-col overflow-hidden flex-shrink-0">
+            <div className="px-3 py-2 border-b border-gray-100">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Pages</p>
+            </div>
+            <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+              {spreads.map(spread => (
+                <button
+                  key={spread.spread_id}
+                  onClick={() => {
+                    setCurrentSpreadId(spread.spread_id);
+                    setSelectedBlockId(null);
+                  }}
+                  className={`w-full rounded-lg border-2 transition-all p-1 text-left ${
+                    currentSpreadId === spread.spread_id
+                      ? 'border-purple-500 bg-purple-50'
+                      : 'border-gray-100 hover:border-purple-200 hover:bg-gray-50'
+                  }`}
+                  data-testid={`spread-${spread.spread_id}`}
+                >
+                  <div className="w-full aspect-video bg-gray-100 rounded overflow-hidden mb-1">
+                    {spread.spread_image_url ? (
+                      <img
+                        src={`${API_URL}${spread.spread_image_url}`}
+                        alt={`Page ${spread.spread_id === 'greeting_card' ? 'Greeting Card' : spread.spread_id + 1}`}
+                        className="w-full h-full object-cover"
+                        crossOrigin="anonymous"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <ImageIcon size={16} className="text-gray-300" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex justify-between items-center px-1">
+                    <span className="text-xs font-medium text-gray-700">Page {spread.spread_id === 'greeting_card' ? 'GC' : spread.spread_id + 1}</span>
+                    <span className="text-[10px] text-gray-400 font-mono">{spread.blocks?.length || 0} blk</span>
+                  </div>
+                </button>
+              ))}
+              {spreads.length === 0 && (
+                <div className="text-center py-6 text-gray-300">
+                  <Layers size={20} className="mx-auto mb-1" />
+                  <p className="text-xs">No pages</p>
                 </div>
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-xs font-medium text-gray-600">pg {spread.spread_id + 1}</span>
-                  {(spread.blocks?.length || 0) > 0 && (
-                    <span className="text-xs bg-purple-100 text-purple-600 rounded-full px-1">
-                      {spread.blocks.length}
-                    </span>
-                  )}
-                </div>
-              </button>
-            ))}
-            {spreads.length === 0 && (
-              <div className="text-center py-6 text-gray-300">
-                <Layers size={20} className="mx-auto mb-1" />
-                <p className="text-xs">No pages</p>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-
+        )}
         {/* Center: Canvas */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Toolbar */}
@@ -908,6 +1053,15 @@ function SpreadBlockEditor() {
             >
               <Mic size={14} />
               Add Audio Block
+            </button>
+            <button
+              onClick={addQrBlock}
+              disabled={isPreview}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50"
+              data-testid="add-qr-block-btn"
+            >
+              <QrCode size={14} />
+              Add QR Code
             </button>
             {selectedBlockId && !isPreview && (
               <button
@@ -986,6 +1140,18 @@ function SpreadBlockEditor() {
                     } else if (block.type === 'audio') {
                       return (
                         <AudioBlock
+                          key={block.block_id}
+                          block={block}
+                          scale={scale}
+                          isSelected={selectedBlockId === block.block_id}
+                          onSelect={handleSelectBlock}
+                          onChange={handleBlockChange}
+                          isPreview={isPreview}
+                        />
+                      );
+                    } else if (block.type === 'qr_code') {
+                      return (
+                        <QrBlock
                           key={block.block_id}
                           block={block}
                           scale={scale}

@@ -14,6 +14,7 @@ import tempfile
 import shutil
 from urllib.parse import urljoin
 from urllib.request import urlopen
+import io
 
 import fitz  # PyMuPDF
 
@@ -91,36 +92,20 @@ class PersonalizationProcessor:
             
             # Step 3: Generate greeting card (if configured)
             greeting_card_url = None
-            gc_config = snapshot.get("greeting_card_config")
             gc_image = snapshot.get("greeting_card_image")
             gc_storage_key = snapshot.get("greeting_card_storage_key")
-            
-            if gc_config and (gc_image or gc_storage_key):
+            gc_blocks = snapshot.get("greeting_card_blocks")
+
+            if (gc_image or gc_storage_key) and gc_blocks:
                 try:
-                    from automation.greeting_card_generator import GreetingCardGenerator
-                    
-                    # Extract greeting card field values from personalization data
-                    gc_fields = snapshot.get("greeting_card_fields", [])
-                    note_text = None
-                    password_hint = None
-                    
-                    for gf in gc_fields:
-                        fk = gf.get("field_key", "")
-                        if "note" in fk.lower() or "message" in fk.lower():
-                            note_text = personalization_data.get(fk, "")
-                        elif "password" in fk.lower() or "hint" in fk.lower():
-                            password_hint = personalization_data.get(fk, "")
-                    
-                    greeting_card_url = await GreetingCardGenerator.generate(
-                        base_image_path=gc_image or "",
-                        base_image_storage_key=gc_storage_key,
-                        config=gc_config,
-                        storybook_view_url=flipbook_data["customerViewUrl"],
-                        note_text=note_text,
-                        password_hint=password_hint,
-                        storybook_id=flipbook_data["storybookId"],
+                    greeting_card_url = await self._generate_greeting_card(
+                        session,
+                        gc_image,
+                        gc_storage_key,
+                        gc_blocks,
+                        personalization_data,
+                        flipbook_data["customerViewUrl"]
                     )
-                    logger.info(f"Greeting card generated: {greeting_card_url}")
                 except Exception as gc_err:
                     logger.error(f"Greeting card generation failed (non-fatal): {gc_err}")
             
@@ -1267,6 +1252,139 @@ class PersonalizationProcessor:
             
         except Exception as e:
             logger.error(f"Email delivery failed for session {session['session_token']}: {str(e)}")
+            
+    async def _generate_greeting_card(
+        self,
+        session: Dict,
+        gc_image: str,
+        gc_storage_key: str,
+        gc_blocks: List[Dict],
+        personalization_data: Dict,
+        customer_view_url: str
+    ) -> str:
+        """Generate greeting card using PyMuPDF and the SpreadBlockEditor infrastructure"""
+        backend_root = Path(__file__).parent.parent
+        uploads_dir = backend_root / "uploads"
+        greeting_cards_dir = uploads_dir / "greeting_cards"
+        greeting_cards_dir.mkdir(exist_ok=True, parents=True)
+        
+        session_token = session["session_token"]
+        output_filename = f"card_{session_token}.png"
+        output_path = greeting_cards_dir / output_filename
+        
+        # 1. Resolve base image path
+        base_image_path = None
+        if gc_image and os.path.exists(str(backend_root / gc_image.lstrip("/"))):
+            base_image_path = str(backend_root / gc_image.lstrip("/"))
+        elif gc_storage_key:
+            blob = storage.get_bytes(gc_storage_key)
+            if blob:
+                temp_base_path = greeting_cards_dir / f"temp_base_{session_token}.png"
+                temp_base_path.write_bytes(blob)
+                base_image_path = str(temp_base_path)
+                
+        if not base_image_path:
+            raise ValueError("Greeting card base image not found")
+            
+        # 2. Build font lookups
+        font_id_lookup: Dict[str, str] = {}
+        font_name_lookup: Dict[str, str] = {}
+        try:
+            fonts = await self.db.assets.find({"type": "font"}, {"_id": 0}).to_list(100)
+            for f in fonts:
+                font_path = f.get("filePath")
+                if (not font_path or not Path(font_path).exists()) and f.get("storageKey"):
+                    font_blob = storage.get_bytes(f["storageKey"])
+                    if font_blob:
+                        restored_path = backend_root / "assets" / "fonts" / f.get("filename", f"{f.get('id', 'font')}.ttf")
+                        restored_path.parent.mkdir(parents=True, exist_ok=True)
+                        restored_path.write_bytes(font_blob)
+                        font_path = str(restored_path)
+                if not font_path:
+                    continue
+                if f.get("id") and font_path:
+                    font_id_lookup[f["id"]] = font_path
+                if f.get("name") and font_path:
+                    font_name_lookup[f["name"].lower()] = font_path
+        except Exception as e:
+            logger.warning(f"Could not fetch custom fonts for greeting card: {e}")
+            
+        # 3. Create PDF from base image
+        import qrcode
+        img_doc = fitz.open(base_image_path)
+        pdf_bytes = img_doc.convert_to_pdf()
+        img_doc.close()
+        
+        doc = fitz.open("pdf", pdf_bytes)
+        try:
+            page = doc[0]
+            
+            # Compute scaling factors
+            # In SpreadBlockEditor, max width was 780
+            EDITOR_MAX_WIDTH = 780.0
+            pix_w = page.rect.width
+            pix_h = page.rect.height
+            
+            scale = pix_w / EDITOR_MAX_WIDTH
+            sx = scale
+            sy = scale
+            
+            for block in gc_blocks:
+                block_type = block.get("type", "text")
+                bx = float(block.get("x", 0)) * sx
+                by = float(block.get("y", 0)) * sy
+                bw = float(block.get("width", 200)) * sx
+                bh = float(block.get("height", 50)) * sy
+                
+                if block_type == "text":
+                    await self._render_text_block(
+                        page, block, personalization_data,
+                        bx, by, bw, bh, sx,
+                        font_id_lookup, font_name_lookup
+                    )
+                elif block_type == "image":
+                    await self._render_image_block(
+                        page, block, personalization_data,
+                        bx, by, bw, bh
+                    )
+                elif block_type == "qr_code":
+                    # Generate QR Code
+                    app_base_url = os.environ.get("APP_BASE_URL", "http://localhost:3000").rstrip("/")
+                    full_view_url = f"{app_base_url}{customer_view_url}"
+                    qr = qrcode.QRCode(
+                        version=1,
+                        error_correction=qrcode.constants.ERROR_CORRECT_H,
+                        box_size=10,
+                        border=0,
+                    )
+                    qr.add_data(full_view_url)
+                    qr.make(fit=True)
+                    qr_img = qr.make_image(fill_color="black", back_color="white").convert('RGB')
+                    
+                    qr_bytes_io = io.BytesIO()
+                    qr_img.save(qr_bytes_io, format="PNG")
+                    qr_bytes = qr_bytes_io.getvalue()
+                    
+                    rect = fitz.Rect(bx, by, bx + bw, by + bh)
+                    page.insert_image(rect, stream=qr_bytes)
+                    
+            # 4. Render back to image
+            pix = page.get_pixmap(dpi=300) # high quality
+            pix.save(str(output_path))
+            
+            # 5. Upload to object storage
+            storage_key = storage.build_key("greeting-cards", output_filename)
+            with open(output_path, "rb") as fh:
+                storage.upload_bytes(storage_key, fh.read(), content_type="image/png")
+            
+            logger.info(f"Greeting card generated with PyMuPDF: {output_path}")
+            return f"/api/uploads/greeting_cards/{output_filename}"
+            
+        finally:
+            doc.close()
+            # Cleanup temp base if created
+            if gc_storage_key and 'temp_base' in base_image_path and os.path.exists(base_image_path):
+                os.remove(base_image_path)
     
     async def _cleanup_pdf(self, pdf_path: str):
         """Delete personalized PDF to save storage"""

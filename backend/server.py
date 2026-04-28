@@ -681,6 +681,10 @@ async def update_template(template_id: str, update: TemplateUpdate):
         # Handle greeting card config update
         if update.greeting_card_config is not None:
             update_data["greeting_card_config"] = update.greeting_card_config
+            
+        # Handle greeting card blocks update
+        if update.greeting_card_blocks is not None:
+            update_data["greeting_card_blocks"] = [b.model_dump() for b in update.greeting_card_blocks]
         
         # Handle greeting card fields update
         if update.greeting_card_fields is not None:
@@ -961,38 +965,56 @@ async def get_spread_blocks(template_id: str, spread_id: int):
 
 
 @api_router.put("/admin/templates/{template_id}/spreads/{spread_id}/blocks")
-async def update_spread_blocks(template_id: str, spread_id: int, blocks: List[Dict]):
-    """Update blocks for a specific spread"""
+async def update_spread_blocks(template_id: str, spread_id: str, blocks: List[Dict]):
+    """Update blocks for a specific spread or greeting card"""
     try:
+        # Convert to int if it's a numeric spread ID
+        if spread_id.isdigit():
+            target_spread_id = int(spread_id)
+        else:
+            target_spread_id = spread_id
+
         template = await db.templates.find_one({"id": template_id}, {"_id": 0})
         if not template:
             raise HTTPException(status_code=404, detail="Template not found")
         
-        # Get existing spread_blocks
-        existing_blocks = template.get("spread_blocks", [])
-        
-        # Remove blocks for this spread_id
-        other_blocks = [b for b in existing_blocks if b.get("spread_id") != spread_id]
-        
-        # Add new blocks with correct spread_id
+        # Add correct spread_id to blocks
         for block in blocks:
-            block["spread_id"] = spread_id
-        
-        # Combine
-        updated_blocks = other_blocks + blocks
-        
-        # Update template
-        await db.templates.update_one(
-            {"id": template_id},
-            {
-                "$set": {
-                    "spread_blocks": updated_blocks,
-                    "updatedAt": datetime.now(timezone.utc).isoformat()
+            block["spread_id"] = target_spread_id
+            
+        if target_spread_id == "greeting_card":
+            # Update greeting_card_blocks directly
+            await db.templates.update_one(
+                {"id": template_id},
+                {
+                    "$set": {
+                        "greeting_card_blocks": blocks,
+                        "updatedAt": datetime.now(timezone.utc).isoformat()
+                    }
                 }
-            }
-        )
-        
-        logger.info(f"Updated {len(blocks)} blocks for spread {spread_id} in template {template_id}")
+            )
+            logger.info(f"Updated {len(blocks)} greeting card blocks in template {template_id}")
+        else:
+            # Get existing spread_blocks
+            existing_blocks = template.get("spread_blocks", [])
+            
+            # Remove blocks for this spread_id
+            other_blocks = [b for b in existing_blocks if b.get("spread_id") != target_spread_id]
+            
+            # Combine
+            updated_blocks = other_blocks + blocks
+            
+            # Update template
+            await db.templates.update_one(
+                {"id": template_id},
+                {
+                    "$set": {
+                        "spread_blocks": updated_blocks,
+                        "updatedAt": datetime.now(timezone.utc).isoformat()
+                    }
+                }
+            )
+            logger.info(f"Updated {len(blocks)} blocks for spread {target_spread_id} in template {template_id}")
         
         return {
             "success": True,

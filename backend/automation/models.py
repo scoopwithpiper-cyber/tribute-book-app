@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Union
 from datetime import datetime, timezone
 import uuid
 import secrets
@@ -53,10 +53,10 @@ class GreetingCardConfig(BaseModel):
 
 
 class SpreadBlock(BaseModel):
-    """Defines a text/image block position on a spread"""
-    spread_id: int                    # Which spread (0-indexed)
+    """Defines a text/image/audio/qr_code block position on a spread"""
+    spread_id: Union[int, str]        # Which spread (0-indexed) or special string like "greeting_card"
     block_id: str                     # Unique block identifier
-    type: str = "text"                # text | image | audio
+    type: str = "text"                # text | image | audio | qr_code
     x: float = 0                      # X position in image-pixel space
     y: float = 0                      # Y position in image-pixel space
     width: float = 200                # Width in image-pixel space
@@ -144,7 +144,8 @@ class Template(BaseModel):
     # Greeting card configuration
     greeting_card_image: Optional[str] = None       # Path to uploaded base greeting card image
     greeting_card_storage_key: Optional[str] = None  # Object storage key
-    greeting_card_config: Optional[Dict] = None      # QR/note/password zone coordinates
+    greeting_card_blocks: List[SpreadBlock] = []    # Spread blocks for the greeting card
+    greeting_card_config: Optional[Dict] = None      # Legacy: QR/note/password zone coordinates
     greeting_card_fields: List[Dict] = []             # Field defs for note + password hint
     
     # Template metadata
@@ -182,6 +183,7 @@ class TemplateUpdate(BaseModel):
     stylingDefaults: Optional[TemplateStylingDefaults] = None
     field_definitions: Optional[List[FieldDefinition]] = None
     spread_blocks: Optional[List[SpreadBlock]] = None
+    greeting_card_blocks: Optional[List[SpreadBlock]] = None
     greeting_card_config: Optional[Dict] = None
     greeting_card_fields: Optional[List[Dict]] = None
 
@@ -217,6 +219,7 @@ class TemplateSnapshot(BaseModel):
     stylingDefaults: Optional[Dict] = None
     greeting_card_image: Optional[str] = None
     greeting_card_storage_key: Optional[str] = None
+    greeting_card_blocks: List[SpreadBlock] = []
     greeting_card_config: Optional[Dict] = None
     greeting_card_fields: List[Dict] = []
 

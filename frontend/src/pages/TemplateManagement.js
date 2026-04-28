@@ -1585,17 +1585,7 @@ function FormFieldPreview({ field }) {
 // ── Greeting Card Editor ──────────────────────────────────────────────────────
 function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChangeFields, imageUrl, onImageUpload }) {
   const [uploading, setUploading] = useState(false);
-  const [activeZone, setActiveZone] = useState('qr'); // 'qr' | 'note' | 'password'
-  const previewImgRef = useRef(null);
-
-  // Capture the displayed image dimensions so the backend can scale coordinates
-  const captureEditorDimensions = () => {
-    const img = previewImgRef.current;
-    if (img) {
-      return { _editor_width: img.clientWidth, _editor_height: img.clientHeight };
-    }
-    return {};
-  };
+  const navigate = useNavigate();
 
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
@@ -1619,26 +1609,6 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
       toast.error('Failed to upload image');
     } finally {
       setUploading(false);
-    }
-  };
-
-  const updateZone = (zone, updates) => {
-    const dims = captureEditorDimensions();
-    onChangeConfig({
-      ...config,
-      ...dims,
-      [`${zone}_x`]: updates.x ?? config[`${zone}_x`],
-      [`${zone}_y`]: updates.y ?? config[`${zone}_y`],
-      [`${zone}_width`]: updates.width ?? config[`${zone}_width`],
-      [`${zone}_height`]: updates.height ?? config[`${zone}_height`],
-    });
-  };
-
-  // Also capture dimensions when the preview image loads
-  const handlePreviewImageLoad = () => {
-    const dims = captureEditorDimensions();
-    if (dims._editor_width) {
-      onChangeConfig({ ...config, ...dims });
     }
   };
 
@@ -1685,42 +1655,23 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
       {imageUrl && (
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold text-gray-900">3. Visual Placement</h3>
-            <div className="flex bg-gray-100 p-1 rounded-lg">
-              <button
-                onClick={() => setActiveZone('qr')}
-                className={`px-3 py-1 text-sm rounded-md transition-all ${activeZone === 'qr' ? 'bg-white shadow-sm text-blue-600 font-medium' : 'text-gray-500'}`}
-              >
-                QR Code
-              </button>
-              <button
-                onClick={() => setActiveZone('note')}
-                className={`px-3 py-1 text-sm rounded-md transition-all ${activeZone === 'note' ? 'bg-white shadow-sm text-green-600 font-medium' : 'text-gray-500'}`}
-              >
-                Message
-              </button>
-              <button
-                onClick={() => setActiveZone('password')}
-                className={`px-3 py-1 text-sm rounded-md transition-all ${activeZone === 'password' ? 'bg-white shadow-sm text-yellow-600 font-medium' : 'text-gray-500'}`}
-              >
-                Password
-              </button>
+            <div>
+              <h3 className="text-lg font-semibold text-gray-900">3. Visual Design</h3>
+              <p className="text-sm text-gray-600 mt-1">
+                Use the visual editor to place the QR code, personal message, and other elements on the greeting card.
+              </p>
             </div>
           </div>
           
-          <div className="relative border border-gray-200 rounded-lg overflow-hidden bg-gray-100 flex justify-center">
-            <div className="relative">
-              <img ref={previewImgRef} src={imageUrl} alt="Preview" className="max-w-full max-h-[600px]" onLoad={handlePreviewImageLoad} />
-              <GreetingCardZoneOverlay
-                zone={activeZone}
-                config={config}
-                onUpdate={(updates) => updateZone(activeZone, updates)}
-              />
-            </div>
+          <div className="flex justify-center p-8 border border-gray-200 rounded-lg bg-gray-50 border-dashed">
+            <button
+              onClick={() => navigate(`/admin/templates/${templateId}/editor?mode=greeting_card`)}
+              className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors shadow-sm font-medium"
+            >
+              <Palette size={18} />
+              Design in Spread Editor
+            </button>
           </div>
-          <p className="text-xs text-gray-400 mt-2 text-center italic">
-            Drag and resize the boxes to position elements on the card.
-          </p>
         </div>
       )}
     </div>
