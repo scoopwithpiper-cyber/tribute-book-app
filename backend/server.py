@@ -94,14 +94,18 @@ def _serve_local_or_storage(
     Serve file from local disk when present, else fetch from object storage.
     Keeps existing API routes stable while surviving redeploys.
     """
+    resp_headers = {
+        "Access-Control-Allow-Origin": "*",
+        **(headers or {})
+    }
     if local_path.exists():
-        return FileResponse(local_path, media_type=media_type, headers=headers or {})
+        return FileResponse(local_path, media_type=media_type, headers=resp_headers)
 
     blob = storage.get_bytes(storage_key)
     if blob is None:
         raise HTTPException(status_code=404, detail="File not found")
 
-    return Response(content=blob, media_type=media_type, headers=headers or {})
+    return Response(content=blob, media_type=media_type, headers=resp_headers)
 
 # Configure logging
 logging.basicConfig(

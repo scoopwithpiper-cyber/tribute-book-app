@@ -483,7 +483,7 @@ function QrBlock({ block, scale, isSelected, onSelect, onChange, isPreview }) {
 }
 
 function BackgroundImage({ url, width, height }) {
-  const [image] = useImage(url, 'anonymous');
+  const [image] = useImage(url);
   
   if (!image) return null;
   
@@ -624,12 +624,17 @@ function SpreadBlockEditor() {
     }
 
     const img = new window.Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => {
       const imgScale = CANVAS_MAX_WIDTH / img.width;
       setScale(imgScale);
       setCanvasWidth(CANVAS_MAX_WIDTH);
       setCanvasHeight(Math.round(img.height * imgScale));
+    };
+    img.onerror = (e) => {
+      console.error('Failed to load spread image:', `${API_URL}${currentSpread.spread_image_url}`, e);
+      setCanvasWidth(CANVAS_MAX_WIDTH);
+      setCanvasHeight(520);
+      setScale(1);
     };
     img.src = `${API_URL}${currentSpread.spread_image_url}`;
   }, [currentSpread?.spread_image_url]);
@@ -680,9 +685,9 @@ function SpreadBlockEditor() {
 
   // ── Add Image Block ───────────────────────────────────────────────────────────
   const addImageBlock = () => {
-    // Default 4:3 aspect ratio for images
+    // Default 1:1 square aspect ratio for images
     const imageWidth = 200;
-    const imageHeight = Math.round(imageWidth / (4/3));
+    const imageHeight = 200;
     
     const block = {
       spread_id: currentSpreadId,
@@ -2120,7 +2125,7 @@ function ImageBlockConfigPanel({ block, fieldDefs, onUpdate, onDelete, onQuickDe
           <ImageIcon size={18} className="text-blue-600" />
           <div>
             <p className="text-sm font-semibold text-blue-800">Image Block</p>
-            <p className="text-xs text-blue-600">4:3 aspect ratio recommended</p>
+            <p className="text-xs text-blue-600">1:1 square aspect ratio</p>
           </div>
         </div>
         
@@ -2248,18 +2253,18 @@ function ImageBlockConfigPanel({ block, fieldDefs, onUpdate, onDelete, onQuickDe
             </div>
           </div>
           <p className="text-xs text-gray-400 mt-1">
-            Recommended: 4:3 ratio (e.g., 200×150, 300×225)
+            Recommended: 1:1 ratio (e.g., 150×150, 200×200)
           </p>
         </div>
         
-        {/* 4:3 Quick Set */}
+        {/* 1:1 Quick Set */}
         <div>
-          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Quick Size (4:3)</label>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Quick Size (1:1)</label>
           <div className="flex gap-2">
             {[
-              { w: 150, h: 112, label: 'Small' },
-              { w: 200, h: 150, label: 'Medium' },
-              { w: 300, h: 225, label: 'Large' },
+              { w: 120, h: 120, label: 'Small' },
+              { w: 200, h: 200, label: 'Medium' },
+              { w: 300, h: 300, label: 'Large' },
             ].map(({ w, h, label }) => (
               <button
                 key={label}

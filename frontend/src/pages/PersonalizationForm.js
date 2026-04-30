@@ -18,8 +18,8 @@ const STATUS_MAX_POLLS = 60; // 2 minutes max
 const BRAND_NAME = "Keepsake Gifts";
 const SUPPORT_EMAIL = "orchidsplanner@gmail.com";
 
-// Image crop aspect ratio (4:3)
-const IMAGE_ASPECT_RATIO = 4 / 3;
+// Image crop aspect ratio (1:1 square)
+const IMAGE_ASPECT_RATIO = 1 / 1;
 
 function PersonalizationForm() {
   const { token } = useParams();
