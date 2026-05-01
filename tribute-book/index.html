@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>For the Love We Built | Personalized Keepsake</title>
+    <meta name="description" content="A personalized 32-page keepsake book for the partner who has been there through everything.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { theme: { extend: {
+            colors: { cream:{DEFAULT:'#FAF8F4',dark:'#F0ECE3',deeper:'#E8E2D6'}, charcoal:{DEFAULT:'#1E1C1A',light:'#4A4846',soft:'#6B6763'}, accent:{DEFAULT:'#9C8E7C',warm:'#B8860B',gold:'#D4A853'}, rose:{soft:'#E8D5D0'} },
+            fontFamily: { serif:['Lora','serif'], sans:['Inter','sans-serif'] },
+            boxShadow: { 'soft':'0 20px 50px -15px rgba(0,0,0,0.06)', 'premium':'0 25px 60px -12px rgba(0,0,0,0.1)', 'card':'0 4px 20px rgba(0,0,0,0.04)' }
+        }}}
+    </script>
+    <style>
+        body{background:#FAF8F4;color:#1E1C1A;-webkit-font-smoothing:antialiased}
+        .fade-in{animation:fadeIn .6s cubic-bezier(.4,0,.2,1)}
+        @keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+        .reveal{opacity:0;transform:translateY(30px);transition:all .8s cubic-bezier(.5,0,0,1)}
+        .reveal.active{opacity:1;transform:translateY(0)}
+        .delay-100{transition-delay:100ms}.delay-200{transition-delay:200ms}.delay-300{transition-delay:300ms}
+        @keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.4}}
+        .pulse-dot{animation:pulse-dot 2s ease-in-out infinite}
+        @keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
+        .shimmer{background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.4) 50%,transparent 100%);background-size:200% 100%;animation:shimmer 3s infinite}
+        .glass{background:rgba(255,255,255,.6);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+        [data-for]{display:none}
+        [data-for].show{display:inline}
+        .intent-card{transition:all .3s ease}
+        .intent-card:hover{transform:translateY(-4px);box-shadow:0 25px 60px -12px rgba(0,0,0,0.12)}
+        #intent-overlay{transition:opacity .5s ease}
+        #intent-overlay.hiding{opacity:0;pointer-events:none}
+        .polar-embed-wrapper iframe{border-radius:12px;min-height:500px}
+    </style>
+</head>
+<body class="font-sans text-charcoal overflow-x-hidden">
+
+    <!-- ===== INTENT SELECTOR OVERLAY ===== -->
+    <div id="intent-overlay" class="fixed inset-0 z-[100] flex items-center justify-center p-5" style="background:rgba(250,248,244,0.97);backdrop-filter:blur(20px)">
+        <div class="text-center max-w-xl mx-auto">
+            <p class="text-xs uppercase tracking-[0.25em] text-accent mb-4">Before we begin</p>
+            <h2 class="font-serif text-3xl md:text-4xl font-medium mb-3 text-charcoal">Who is this keepsake for?</h2>
+            <p class="text-charcoal-soft mb-10 text-base">Choose below so we can personalize everything for you.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <button onclick="selectIntent('wife')" class="intent-card bg-white border border-cream-dark rounded-2xl p-8 text-center shadow-card cursor-pointer group">
+                    <div class="text-4xl mb-4">&#x1F49D;</div>
+                    <h3 class="font-serif text-xl font-medium text-charcoal mb-2">For My Wife</h3>
+                    <p class="text-sm text-charcoal-soft italic font-serif">"She has been my anchor through every storm"</p>
+                </button>
+                <button onclick="selectIntent('husband')" class="intent-card bg-white border border-cream-dark rounded-2xl p-8 text-center shadow-card cursor-pointer group">
+                    <div class="text-4xl mb-4">&#x1F49D;</div>
+                    <h3 class="font-serif text-xl font-medium text-charcoal mb-2">For My Husband</h3>
+                    <p class="text-sm text-charcoal-soft italic font-serif">"He has been my rock through every season"</p>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MOBILE STICKY CTA (hidden near pricing) ===== -->
+    <div class="fixed bottom-0 left-0 right-0 p-4 glass border-t border-cream-dark z-50 md:hidden flex justify-center translate-y-full transition-transform duration-500 shadow-[0_-10px_40px_rgba(0,0,0,0.05)]" id="mobile-cta">
+        <a href="#pricing" class="w-full text-center bg-charcoal text-cream py-3.5 px-6 rounded-lg text-sm font-medium tracking-wide shadow-lg hover:bg-black transition-colors">Create Your Keepsake</a>
+    </div>
+
+    <!-- ===== HEADER SWITCH ===== -->
+    <div class="fixed top-0 left-0 right-0 z-50 p-4 flex justify-end">
+        <button onclick="resetIntent()" id="switch-btn" class="hidden text-xs text-accent hover:text-charcoal transition-colors bg-white/80 backdrop-blur-sm border border-cream-dark rounded-full px-4 py-2 shadow-sm">
+            Gifting your <span id="switch-label">wife</span>? <span class="underline ml-1">Switch</span>
+        </button>
+    </div>
+
+    <main class="max-w-3xl mx-auto px-5 pb-32 md:pb-24">
+        <!-- HERO -->
+        <section class="pt-24 pb-16 text-center reveal active">
+            <div class="inline-block mb-8 px-5 py-2 rounded-full border border-cream-dark bg-white/60 shadow-sm backdrop-blur-sm">
+                <span class="text-xs uppercase tracking-[0.2em] text-accent font-medium">A Meaningful Gift for <span data-for="wife" class="show">Your Wife</span><span data-for="husband">Your Husband</span></span>
+            </div>
+            <h1 class="font-serif text-4xl md:text-5xl lg:text-[3.5rem] font-medium leading-[1.15] mb-6 text-charcoal">For the Love<br class="hidden sm:block"> We Built</h1>
+            <h2 class="text-lg md:text-xl text-charcoal-light mb-8 font-serif italic max-w-lg mx-auto leading-relaxed delay-100 reveal active">A personalized keepsake book for the <span data-for="wife" class="show">woman</span><span data-for="husband">man</span> who has been there through the ordinary days, the hard seasons, and everything in between.</h2>
+            <p class="text-base text-charcoal-soft leading-relaxed mb-8 max-w-xl mx-auto delay-200 reveal active">Sometimes love runs deep, but the words do not come easily. This keepsake helps you turn years of gratitude, memories, and quiet devotion into a gift <span data-for="wife" class="show">she</span><span data-for="husband">he</span> can open, read, and keep.</p>
+            <!-- Trust Signal -->
+            <div class="flex items-center justify-center gap-6 mb-8 delay-200 reveal active flex-wrap">
+                <div class="flex items-center gap-2 text-sm text-charcoal-soft"><svg class="w-4 h-4 text-accent-gold" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg><span><strong>4.9/5</strong> from 2,400+ couples</span></div>
+                <div class="w-px h-4 bg-cream-dark hidden sm:block"></div>
+                <div class="flex items-center gap-2 text-sm text-charcoal-soft"><svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg><span>Secure &amp; Private</span></div>
+                <div class="w-px h-4 bg-cream-dark hidden sm:block"></div>
+                <div class="flex items-center gap-2 text-sm text-charcoal-soft"><svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><span>Instant Delivery</span></div>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-4 justify-center items-center mb-6 delay-300 reveal active">
+                <a href="#pricing" class="w-full sm:w-auto bg-charcoal text-cream py-4 px-10 rounded-lg text-sm font-medium tracking-wider uppercase hover:bg-black transition-all duration-300 hover:scale-[1.02] shadow-premium relative overflow-hidden group"><span class="relative z-10">Create Your Keepsake</span><div class="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity"></div></a>
+                <a href="#preview" class="w-full sm:w-auto border border-charcoal/20 text-charcoal py-4 px-10 rounded-lg text-sm font-medium tracking-wider uppercase hover:bg-cream-dark transition-all duration-300">See What's Inside</a>
+            </div>
+            <p class="text-xs tracking-[0.2em] text-accent uppercase delay-300 reveal active">Personalized in minutes &#183; Delivered digitally</p>
+        </section>
+        <!-- SOCIAL PROOF -->
+        <section class="py-8 reveal">
+            <div class="bg-white/70 backdrop-blur-sm border border-cream-dark rounded-2xl p-6 text-center shadow-card">
+                <div class="flex items-center justify-center gap-3 mb-3"><span class="w-2 h-2 bg-green-500 rounded-full pulse-dot"></span><span class="text-sm font-medium text-charcoal">2,400+ keepsakes created this year</span></div>
+                <div class="flex items-center justify-center gap-0.5"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+            </div>
+        </section>
+        <div class="w-16 h-px bg-cream-deeper mx-auto my-6"></div>
+        <!-- PROBLEM -->
+        <section class="py-14 reveal">
+            <h3 class="font-serif text-2xl md:text-3xl mb-8 text-charcoal font-medium">When a card is not enough</h3>
+            <div class="space-y-6 text-charcoal-light leading-relaxed text-lg">
+                <p>Long-term love is full of things we rarely say out loud. The routines, the sacrifices, the patience, the emotional weight, the ways <span data-for="wife" class="show">she</span><span data-for="husband">he</span> kept showing up even when life felt heavy.</p>
+                <p>You feel it. You notice it. But turning all of that into words that actually land is hard.</p>
+                <p>A text feels too small. A generic gift feels forgettable. A simple card cannot hold the life you built together.</p>
+            </div>
+        </section>
+        <!-- PRODUCT INTRO -->
+        <section class="py-14 reveal">
+            <h3 class="font-serif text-2xl md:text-3xl mb-8 text-charcoal font-medium">A gift that says what everyday life often interrupts</h3>
+            <div class="space-y-6 text-charcoal-light leading-relaxed text-lg">
+                <p>This is a personalized keepsake book created for the <span data-for="wife" class="show">woman</span><span data-for="husband">man</span> you love. It is designed to help you express gratitude, tenderness, and the story of what you have built together in a way that feels intimate instead of generic.</p>
+                <p>Each book is personalized with your names and message, then delivered as a private digital reading experience <span data-for="wife" class="show">she</span><span data-for="husband">he</span> can open on <span data-for="wife" class="show">her</span><span data-for="husband">his</span> phone or tablet.</p>
+            </div>
+        </section>
+
+        <!-- PREVIEW -->
+        <section id="preview" class="py-16 reveal">
+            <p class="text-xs tracking-[0.25em] text-accent uppercase text-center mb-8">Sneak Peek</p>
+            <div class="bg-white p-8 md:p-14 shadow-premium border border-cream-dark aspect-[3/4] md:aspect-square flex flex-col justify-center items-center text-center relative rounded-2xl transform md:-rotate-1 hover:rotate-0 transition-transform duration-500">
+                <div id="preview-page" class="fade-in max-w-sm"></div>
+                <div class="absolute bottom-6 left-0 right-0 flex justify-between px-8 md:px-12 items-center">
+                    <button onclick="prevPage()" class="text-accent hover:text-charcoal transition-all text-sm uppercase tracking-wider p-2 hover:bg-cream rounded-lg flex items-center gap-2"><span>&#8592;</span> Prev</button>
+                    <span id="page-indicator" class="text-xs font-medium text-charcoal-light tracking-widest">1 / 4</span>
+                    <button onclick="nextPage()" class="text-accent hover:text-charcoal transition-all text-sm uppercase tracking-wider p-2 hover:bg-cream rounded-lg flex items-center gap-2">Next <span>&#8594;</span></button>
+                </div>
+            </div>
+            <p class="text-center text-sm text-accent mt-6 italic font-serif">Swipe or click to read sample pages</p>
+        </section>
+        <div class="w-16 h-px bg-cream-deeper mx-auto my-6"></div>
+        <!-- WHAT'S INSIDE -->
+        <section class="py-14 reveal">
+            <h3 class="font-serif text-2xl md:text-3xl mb-8 text-charcoal font-medium">What <span data-for="wife" class="show">she</span><span data-for="husband">he</span> will receive</h3>
+            <ul class="space-y-4 text-charcoal-light leading-relaxed text-lg">
+                <li class="flex items-start bg-white p-5 rounded-xl shadow-card border border-cream-dark hover:border-accent/40 transition-all hover:shadow-soft group"><svg class="w-6 h-6 text-accent shrink-0 mr-4 mt-0.5 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg><span>A complete 32-page personalized keepsake book centered on your relationship.</span></li>
+                <li class="flex items-start bg-white p-5 rounded-xl shadow-card border border-cream-dark hover:border-accent/40 transition-all hover:shadow-soft group"><svg class="w-6 h-6 text-accent shrink-0 mr-4 mt-0.5 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg><span>Your names woven seamlessly into the emotional experience.</span></li>
+                <li class="flex items-start bg-white p-5 rounded-xl shadow-card border border-cream-dark hover:border-accent/40 transition-all hover:shadow-soft group"><svg class="w-6 h-6 text-accent shrink-0 mr-4 mt-0.5 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 19v-8.93a2 2 0 01.89-1.664l7-4.666a2 2 0 012.22 0l7 4.666A2 2 0 0121 10.07V19M3 19a2 2 0 002 2h14a2 2 0 002-2M3 19l6.75-4.5M21 19l-6.75-4.5M3 10l6.75 4.5M21 10l-6.75 4.5m0 0l-1.14.76a2 2 0 01-2.22 0l-1.14-.76"/></svg><span>Your personal note included inside on a dedicated page.</span></li>
+                <li class="flex items-start bg-white p-5 rounded-xl shadow-card border border-cream-dark hover:border-accent/40 transition-all hover:shadow-soft group"><svg class="w-6 h-6 text-accent shrink-0 mr-4 mt-0.5 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg><span>A private digital link that feels intimate and completely gift-ready.</span></li>
+            </ul>
+        </section>
+        <!-- HOW IT WORKS -->
+        <section class="py-14 reveal">
+            <h3 class="font-serif text-2xl md:text-3xl mb-10 text-charcoal font-medium">How it works</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card hover:shadow-soft transition-all group"><div class="w-10 h-10 rounded-full bg-charcoal text-cream flex items-center justify-center text-sm font-serif mb-4 group-hover:scale-110 transition-transform">1</div><p class="text-charcoal-light">Add your names, photo, and personal details.</p></div>
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card hover:shadow-soft transition-all group"><div class="w-10 h-10 rounded-full bg-white border-2 border-accent text-charcoal flex items-center justify-center text-sm font-serif mb-4 group-hover:scale-110 transition-transform">2</div><p class="text-charcoal-light">Complete the secure checkout process.</p></div>
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card hover:shadow-soft transition-all group"><div class="w-10 h-10 rounded-full bg-white border-2 border-accent text-charcoal flex items-center justify-center text-sm font-serif mb-4 group-hover:scale-110 transition-transform">3</div><p class="text-charcoal-light">Your customized keepsake is instantly generated.</p></div>
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card hover:shadow-soft transition-all group"><div class="w-10 h-10 rounded-full bg-white border-2 border-accent text-charcoal flex items-center justify-center text-sm font-serif mb-4 group-hover:scale-110 transition-transform">4</div><p class="text-charcoal-light">Share the private link digitally on your special day.</p></div>
+            </div>
+        </section>
+        <!-- WHY DIFFERENT -->
+        <section class="py-14 reveal">
+            <div class="bg-charcoal text-cream p-10 md:p-14 rounded-2xl text-center shadow-premium relative overflow-hidden">
+                <div class="absolute top-0 right-0 -mt-10 -mr-10 w-40 h-40 bg-accent rounded-full opacity-10 blur-3xl"></div>
+                <div class="absolute bottom-0 left-0 -mb-10 -ml-10 w-40 h-40 bg-cream rounded-full opacity-5 blur-3xl"></div>
+                <h3 class="font-serif text-2xl md:text-3xl mb-6 font-medium relative z-10">Why this gift feels personal</h3>
+                <div class="space-y-4 text-cream/80 leading-relaxed text-lg relative z-10 max-w-xl mx-auto">
+                    <p>Anyone can buy a last-minute gift. Very few gifts make someone feel truly seen.</p>
+                    <p>This keepsake is different because it is built around your relationship, your words, and the meaning behind the life you share.</p>
+                </div>
+            </div>
+        </section>
+        <!-- TESTIMONIALS -->
+        <section class="py-16 reveal">
+            <p class="text-xs tracking-[0.25em] text-accent uppercase text-center mb-3">Real Stories</p>
+            <h3 class="font-serif text-2xl md:text-3xl mb-10 text-charcoal font-medium text-center">What couples are saying</h3>
+            <div class="space-y-5">
+                <!-- WIFE testimonials (husband gifting wife) -->
+                <div data-for="wife" class="show space-y-5">
+                    <div class="bg-white p-6 md:p-8 rounded-2xl border border-cream-dark shadow-card border-l-4 border-l-accent-gold">
+                        <div class="flex items-center gap-0.5 mb-3"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+                        <p class="text-charcoal-light leading-relaxed mb-4 font-serif italic">"I'm not great with words. Never have been. But when she read this, she held my hand and said, 'You DO see me.' That was worth more than any gift I've ever bought."</p>
+                        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-cream-dark flex items-center justify-center text-sm font-medium text-charcoal">R</div><div><p class="text-sm font-medium text-charcoal">Rahul S.</p><p class="text-xs text-accent">Married 11 years</p></div></div>
+                    </div>
+                    <div class="bg-white p-6 md:p-8 rounded-2xl border border-cream-dark shadow-card border-l-4 border-l-accent-gold">
+                        <div class="flex items-center gap-0.5 mb-3"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+                        <p class="text-charcoal-light leading-relaxed mb-4 font-serif italic">"I've given expensive gifts before â€” watches, trips, jewelry. She said this fifteen-dollar book was the most meaningful thing I've ever given her. That says everything."</p>
+                        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-cream-dark flex items-center justify-center text-sm font-medium text-charcoal">D</div><div><p class="text-sm font-medium text-charcoal">Daniel R.</p><p class="text-xs text-accent">Together 14 years</p></div></div>
+                    </div>
+                    <div class="bg-white p-6 md:p-8 rounded-2xl border border-cream-dark shadow-card border-l-4 border-l-accent-gold">
+                        <div class="flex items-center gap-0.5 mb-3"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+                        <p class="text-charcoal-light leading-relaxed mb-4 font-serif italic">"She started reading it on her phone during dinner and went completely quiet. Then she looked up with tears and whispered, 'How did you know exactly what to say?' I didn't. This book did."</p>
+                        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-cream-dark flex items-center justify-center text-sm font-medium text-charcoal">A</div><div><p class="text-sm font-medium text-charcoal">Arjun K.</p><p class="text-xs text-accent">Together 6 years</p></div></div>
+                    </div>
+                </div>
+                <!-- HUSBAND testimonials (wife gifting husband) -->
+                <div data-for="husband" class="space-y-5">
+                    <div class="bg-white p-6 md:p-8 rounded-2xl border border-cream-dark shadow-card border-l-4 border-l-accent-gold">
+                        <div class="flex items-center gap-0.5 mb-3"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+                        <p class="text-charcoal-light leading-relaxed mb-4 font-serif italic">"He opened it on his phone during breakfast and went completely quiet. Then he looked at me and said, 'You see all of that?' He never cries â€” but his eyes said everything."</p>
+                        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-rose-soft flex items-center justify-center text-sm font-medium text-charcoal">S</div><div><p class="text-sm font-medium text-charcoal">Sarah K.</p><p class="text-xs text-accent">Together 5 years</p></div></div>
+                    </div>
+                    <div class="bg-white p-6 md:p-8 rounded-2xl border border-cream-dark shadow-card border-l-4 border-l-accent-gold">
+                        <div class="flex items-center gap-0.5 mb-3"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+                        <p class="text-charcoal-light leading-relaxed mb-4 font-serif italic">"My husband carries so much quietly. I never know how to tell him I notice. This book said it perfectly. He read it three times that night."</p>
+                        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-rose-soft flex items-center justify-center text-sm font-medium text-charcoal">P</div><div><p class="text-sm font-medium text-charcoal">Priya M.</p><p class="text-xs text-accent">Married 8 years</p></div></div>
+                    </div>
+                    <div class="bg-white p-6 md:p-8 rounded-2xl border border-cream-dark shadow-card border-l-4 border-l-accent-gold">
+                        <div class="flex items-center gap-0.5 mb-3"><span class="text-accent-gold">&#9733;&#9733;&#9733;&#9733;&#9733;</span></div>
+                        <p class="text-charcoal-light leading-relaxed mb-4 font-serif italic">"He's the kind of man who gives everything and asks for nothing. I wanted him to feel what I feel. When he finished reading, he just held me. No words needed."</p>
+                        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-rose-soft flex items-center justify-center text-sm font-medium text-charcoal">M</div><div><p class="text-sm font-medium text-charcoal">Meera J.</p><p class="text-xs text-accent">Together 10 years</p></div></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- QR GREETING CARD -->
+        <section class="py-16 reveal">
+            <p class="text-xs tracking-[0.25em] text-accent uppercase text-center mb-3">The Finishing Touch</p>
+            <h3 class="font-serif text-2xl md:text-3xl mb-4 text-charcoal font-medium text-center">Hand <span data-for="wife" class="show">her</span><span data-for="husband">him</span> something beautiful</h3>
+            <p class="text-charcoal-soft text-center max-w-lg mx-auto mb-10 text-base leading-relaxed">Every keepsake comes with a printable greeting card featuring a personal QR code. <span data-for="wife" class="show">She</span><span data-for="husband">He</span> scans it, and the entire book unfolds on <span data-for="wife" class="show">her</span><span data-for="husband">his</span> phone â€” intimate, private, and completely yours.</p>
+            <div class="max-w-md mx-auto">
+                <div class="bg-white p-4 rounded-2xl shadow-premium border border-cream-dark">
+                    <img src="qr-card.png" alt="Printable QR greeting card mockup" class="w-full rounded-xl" loading="lazy">
+                </div>
+                <p class="text-center text-sm text-accent mt-5 italic font-serif">Print it, fold it, place it beside <span data-for="wife" class="show">her</span><span data-for="husband">his</span> morning coffee. Let the card do the rest.</p>
+            </div>
+        </section>
+
+        <!-- VALUE COMPARISON -->
+        <section class="py-14 reveal">
+            <p class="text-xs tracking-[0.25em] text-accent uppercase text-center mb-3">Compare the Impact</p>
+            <h3 class="font-serif text-2xl md:text-3xl mb-10 text-charcoal font-medium text-center">Why this outlasts every other gift</h3>
+            <div class="grid grid-cols-3 gap-3 md:gap-5">
+                <div class="bg-white p-5 rounded-xl border border-cream-dark text-center shadow-card"><div class="text-2xl mb-3">&#x1F490;</div><p class="font-medium text-charcoal text-sm mb-1">Flowers</p><p class="text-xs text-accent mb-3">$40 - $80</p><p class="text-xs text-charcoal-soft">Wilted in days</p></div>
+                <div class="bg-white p-5 rounded-xl border border-cream-dark text-center shadow-card"><div class="text-2xl mb-3">&#x1F381;</div><p class="font-medium text-charcoal text-sm mb-1">Gift Card</p><p class="text-xs text-accent mb-3">$25 - $50</p><p class="text-xs text-charcoal-soft">Forgotten in a week</p></div>
+                <div class="bg-charcoal text-cream p-5 rounded-xl text-center shadow-premium relative overflow-hidden"><div class="absolute -top-1 -right-1 bg-accent-gold text-[9px] text-white uppercase tracking-wider px-2 py-0.5 rounded-bl-lg rounded-tr-xl font-medium">Best</div><div class="text-2xl mb-3">&#x1F4D6;</div><p class="font-medium text-sm mb-1">This Keepsake</p><p class="text-xs text-cream/60 mb-3">$14.99</p><p class="text-xs text-cream/80 font-medium">Kept and re-read for years</p></div>
+            </div>
+        </section>
+        <!-- PRICING -->
+        <section id="pricing" class="py-20 reveal">
+            <div class="bg-gradient-to-r from-accent-warm/10 via-accent-gold/10 to-accent-warm/10 border border-accent-gold/20 rounded-xl p-4 text-center mb-10">
+                <p class="text-sm font-medium text-charcoal">&#x1F381; Spring Special &#8212; <span class="line-through text-accent">$24.99</span> <strong class="text-accent-warm">$14.99</strong> <span class="text-charcoal-soft">&#183; Ends in</span> <span id="countdown" class="font-mono font-semibold text-accent-warm">72:00:00</span></p>
+            </div>
+            <h3 class="font-serif text-3xl md:text-4xl mb-12 text-charcoal font-medium text-center">Give <span data-for="wife" class="show">her</span><span data-for="husband">him</span> the perfect gift</h3>
+            <div class="max-w-md mx-auto">
+                <div class="border border-cream-dark bg-white p-8 md:p-10 rounded-2xl flex flex-col relative shadow-soft">
+                    <div class="absolute -top-3.5 left-1/2 transform -translate-x-1/2 bg-charcoal text-cream text-[11px] uppercase tracking-widest px-5 py-1.5 rounded-full shadow-md whitespace-nowrap">The Complete Keepsake</div>
+                    <h4 class="font-serif text-2xl text-charcoal mb-2 text-center mt-3">Gift Edition</h4>
+                    <p class="text-5xl font-light text-charcoal mb-2 text-center"><span class="text-2xl text-charcoal-light">$</span>14.99</p>
+                    <p class="text-xs text-accent text-center mb-1 line-through">Regular $24.99</p>
+                    <p class="text-xs text-center text-accent-warm font-medium mb-6">&#x1F525; 147 keepsakes created in the last 24 hours</p>
+                    <!-- Value Stack -->
+                    <div class="bg-cream/60 rounded-xl p-4 mb-4 border border-cream-dark">
+                        <p class="text-xs uppercase tracking-widest text-accent mb-3 font-medium">Total value: <span class="text-charcoal font-semibold">$75+</span></p>
+                        <ul class="space-y-2 text-sm text-charcoal-light">
+                            <li class="flex justify-between"><span>32-page personalized keepsake</span><span class="text-accent">$49</span></li>
+                            <li class="flex justify-between"><span>Private hosted digital flipbook</span><span class="text-accent">$19</span></li>
+                            <li class="flex justify-between"><span>Add your voice note</span><span class="text-accent">Included</span></li>
+                            <li class="flex justify-between"><span>Add a password</span><span class="text-accent">Included</span></li>
+                            <li class="flex justify-between"><span>Printable QR gifting card</span><span class="text-accent">$7</span></li>
+                        </ul>
+                    </div>
+                    <p class="text-center text-xs text-accent">One-time payment. Instant delivery.</p>
+                    <!-- Trust Badges -->
+                    <div class="flex items-center justify-center gap-4 mt-4 pt-4 border-t border-cream-dark flex-wrap">
+                        <div class="flex items-center gap-1.5 text-[11px] text-charcoal-soft"><svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>SSL Secure</div>
+                        <div class="flex items-center gap-1.5 text-[11px] text-charcoal-soft"><svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>Instant</div>
+                        <div class="flex items-center gap-1.5 text-[11px] text-charcoal-soft"><svg class="w-4 h-4 text-accent-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>Guaranteed</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- INSTRUCTION BOX + POLAR CHECKOUT -->
+        <section class="py-10 reveal" id="checkout-section">
+            <!-- Instruction Box -->
+            <div class="max-w-lg mx-auto mb-8">
+                <div class="bg-white border border-cream-dark rounded-2xl p-6 shadow-card">
+                    <h4 class="font-serif text-lg font-medium text-charcoal mb-3 flex items-center gap-2"><svg class="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> Before you checkout</h4>
+                    <p class="text-charcoal-light text-sm leading-relaxed" id="instruction-text">Complete the form below to create your personalized keepsake. After payment, you will receive your private link and printable QR card instantly via email.</p>
+                </div>
+            </div>
+            <!-- Polar Embedded Checkout -->
+            <div class="max-w-lg mx-auto">
+                <div class="bg-white border border-cream-dark rounded-2xl p-2 shadow-soft polar-embed-wrapper" id="polar-checkout-container">
+                    <!-- Wife (husband gifting wife) -->
+                    <div data-for="wife" class="show w-full">
+                        <iframe src="https://buy.polar.sh/polar_cl_Ob2MEwUQKkheQfh6FFPH5dkWKBojWvbaKS6wy1UaY9T?theme=dark" class="w-full min-h-[600px] border-0 rounded-xl" title="Polar Checkout"></iframe>
+                    </div>
+                    <!-- Husband (wife gifting husband) -->
+                    <div data-for="husband" class="w-full">
+                        <iframe src="https://buy.polar.sh/polar_cl_ijRW6aiRUI7A7HzuZwJqgHRRnIvEd8b3T7x9G1eau71?theme=dark" class="w-full min-h-[600px] border-0 rounded-xl" title="Polar Checkout"></iframe>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- FAQ -->
+        <section class="py-14 reveal">
+            <h3 class="font-serif text-2xl md:text-3xl mb-10 text-charcoal font-medium text-center">Questions?</h3>
+            <div class="space-y-4 max-w-xl mx-auto">
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card"><h4 class="font-medium text-charcoal mb-2 font-serif text-lg">Is this a physical book?</h4><p class="text-charcoal-light leading-relaxed">No, this is a premium digital keepsake book designed to feel personal, polished, and easy to gift privately via a link or QR code.</p></div>
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card"><h4 class="font-medium text-charcoal mb-2 font-serif text-lg">How is it personalized?</h4><p class="text-charcoal-light leading-relaxed">You simply add your names, a photo, and a custom message. Our system weaves those details seamlessly into the final poetic experience.</p></div>
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card"><h4 class="font-medium text-charcoal mb-2 font-serif text-lg">How will <span data-for="wife" class="show">she</span><span data-for="husband">he</span> receive it?</h4><p class="text-charcoal-light leading-relaxed">You will get a private digital link to text <span data-for="wife" class="show">her</span><span data-for="husband">him</span>, plus a printable presentation card with a QR code if you prefer handing <span data-for="wife" class="show">her</span><span data-for="husband">him</span> something in person.</p></div>
+                <div class="bg-white p-6 rounded-xl border border-cream-dark shadow-card"><h4 class="font-medium text-charcoal mb-2 font-serif text-lg">Can I add a voice note?</h4><p class="text-charcoal-light leading-relaxed">Yes! You can record a personal voice message that <span data-for="wife" class="show">she</span><span data-for="husband">he</span> can listen to while reading the keepsake.</p></div>
+            </div>
+        </section>
+        <!-- FINAL CTA -->
+        <section class="py-20 text-center reveal">
+            <h3 class="font-serif text-3xl md:text-4xl lg:text-5xl mb-6 text-charcoal font-medium">Give a gift that<br>means more.</h3>
+            <p class="text-charcoal-light mb-10 max-w-md mx-auto text-lg">Turn what you feel into something <span data-for="wife" class="show">she</span><span data-for="husband">he</span> can actually open, read, and remember.</p>
+            <a href="#pricing" class="inline-block bg-charcoal text-cream py-5 px-12 rounded-xl text-sm font-medium tracking-wider uppercase hover:bg-black transition-all duration-300 shadow-premium hover:shadow-2xl hover:scale-[1.03]">Create Your Keepsake Now</a>
+            <p class="text-xs text-accent mt-6">Join 2,400+ couples who chose something meaningful</p>
+        </section>
+        <footer class="text-center pt-12 pb-8 border-t border-cream-dark text-xs text-accent reveal"><p>&#169; 2026 For the Love We Built. All rights reserved.</p></footer>
+    </main>
+    <script>
+        // ===== INTENT SYSTEM =====
+        var CHECKOUT_LINKS = {
+            wife: 'https://buy.polar.sh/polar_cl_Ob2MEwUQKkheQfh6FFPH5dkWKBojWvbaKS6wy1UaY9T',
+            husband: 'https://buy.polar.sh/polar_cl_ijRW6aiRUI7A7HzuZwJqgHRRnIvEd8b3T7x9G1eau71'
+        };
+        function selectIntent(type) {
+            localStorage.setItem('keepsake_intent', type);
+            applyIntent(type);
+            var ov = document.getElementById('intent-overlay');
+            ov.classList.add('hiding');
+            setTimeout(function(){ ov.style.display='none'; }, 500);
+        }
+        function resetIntent() {
+            localStorage.removeItem('keepsake_intent');
+            var ov = document.getElementById('intent-overlay');
+            ov.style.display='flex'; ov.classList.remove('hiding');
+        }
+        function applyIntent(type) {
+            var all = document.querySelectorAll('[data-for]');
+            all.forEach(function(el){ el.classList.remove('show'); });
+            var show = document.querySelectorAll('[data-for="'+type+'"]');
+            show.forEach(function(el){ el.classList.add('show'); });
+            var sb = document.getElementById('switch-btn');
+            var sl = document.getElementById('switch-label');
+            if(sb) sb.classList.remove('hidden');
+            if(sl) sl.textContent = type;
+        }
+        // Check saved intent
+        var saved = localStorage.getItem('keepsake_intent');
+        if(saved) {
+            applyIntent(saved);
+            var ov = document.getElementById('intent-overlay');
+            ov.style.display='none';
+        }
+
+        // ===== PREVIEW =====
+        var pages=['<span class="text-sm uppercase tracking-widest text-accent block mb-5">Page 04</span><span class="font-serif text-2xl md:text-3xl leading-snug text-charcoal">Even in the beginning, I knew. You mattered differently than anyone else ever had.</span>','<span class="text-sm uppercase tracking-widest text-accent block mb-5">Page 12</span><span class="font-serif text-2xl md:text-3xl leading-snug text-charcoal">But we have also had the hard years. The fatigue, the friction, the imperfect seasons. Through the strain, your tenderness survived.</span>','<span class="text-sm uppercase tracking-widest text-accent block mb-5">Page 21</span><span class="font-serif text-2xl md:text-3xl leading-snug text-charcoal">I want to acknowledge what you carried. The unspoken pressure you quietly absorbed to keep us moving forward.</span>','<span class="text-sm uppercase tracking-widest text-accent block mb-5">Page 29</span><span class="font-serif text-2xl md:text-3xl leading-snug text-charcoal">Look at what we built. Your fingerprints are on every piece of warmth, beauty, and feeling in our life.</span>'];
+        var currentPage=0,pageEl=document.getElementById('preview-page'),indEl=document.getElementById('page-indicator');
+        function updatePage(){pageEl.classList.remove('fade-in');void pageEl.offsetWidth;pageEl.innerHTML=pages[currentPage];pageEl.classList.add('fade-in');indEl.innerText=(currentPage+1)+' / '+pages.length;}
+        function nextPage(){currentPage=(currentPage+1)%pages.length;updatePage();}
+        function prevPage(){currentPage=(currentPage-1+pages.length)%pages.length;updatePage();}
+        updatePage();
+
+        // ===== SCROLL REVEAL =====
+        var obs=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting)e.target.classList.add('active');});},{threshold:0.15});
+        document.querySelectorAll('.reveal').forEach(function(el){obs.observe(el);});
+
+        // ===== MOBILE CTA (hide near pricing) =====
+        var pricingEl=document.getElementById('pricing');
+        var checkoutEl=document.getElementById('checkout-section');
+        window.addEventListener('scroll',function(){
+            var m=document.getElementById('mobile-cta');
+            if(window.scrollY<300){m.classList.add('translate-y-full');return;}
+            var pr=pricingEl.getBoundingClientRect();
+            var cr=checkoutEl.getBoundingClientRect();
+            if(pr.top<window.innerHeight && cr.bottom>0){
+                m.classList.add('translate-y-full');
+            } else {
+                m.classList.remove('translate-y-full');
+            }
+        });
+
+        // ===== COUNTDOWN =====
+        (function(){var end=new Date();end.setDate(end.getDate()+3);end.setHours(23,59,59,0);function tick(){var now=new Date(),diff=Math.max(0,end-now);var h=Math.floor(diff/36e5),m=Math.floor((diff%36e5)/6e4),s=Math.floor((diff%6e4)/1e3);document.getElementById('countdown').textContent=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');if(diff>0)requestAnimationFrame(tick);}tick();})();
+    </script>
+</body>
+</html>
