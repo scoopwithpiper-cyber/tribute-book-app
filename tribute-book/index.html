@@ -335,7 +335,7 @@
             var sb = document.getElementById('switch-btn');
             var sl = document.getElementById('switch-label');
             if(sb) sb.classList.remove('hidden');
-            if(sl) sl.textContent = (type === 'wife') ? 'husband' : 'wife';
+            if(sl) sl.textContent = type;
         }
         // Check saved intent
         var saved = localStorage.getItem('keepsake_intent');
