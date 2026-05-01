@@ -82,11 +82,23 @@ class EmailSender:
                             </p>
                             
                             <p style="margin: 0 0 25px 0; color: #4b5563; font-size: 16px; line-height: 1.7;">
-                                Thank you for your order. Your keepsake storybook is almost ready — we just need a few details from you.
+                                Thank you so much for your order! Your keepsake storybook is almost ready to be created.
                             </p>
                             
+                            <p style="margin: 0 0 20px 0; color: #4b5563; font-size: 16px; line-height: 1.7;">
+                                We know you might need a little time to gather your favorite memories, so we're sending this link for you to access whenever you're ready. To complete your personalization, it will be helpful to have the following ready:
+                            </p>
+
+                            <ul style="margin: 0 0 25px 0; padding-left: 20px; color: #4b5563; font-size: 16px; line-height: 1.7;">
+                                <li style="margin-bottom: 8px;">Your name and your partner's name</li>
+                                <li style="margin-bottom: 8px;">Your wedding date</li>
+                                <li style="margin-bottom: 8px;">A sweet voice note (audio file)</li>
+                                <li style="margin-bottom: 8px;">A lovely picture of you two to be printed on the greeting card</li>
+                                <li style="margin-bottom: 8px;">A secure password and a hint to lock your digital storybook</li>
+                            </ul>
+                            
                             <p style="margin: 0 0 25px 0; color: #4b5563; font-size: 16px; line-height: 1.7;">
-                                Use the button below to complete your personalization. This secure link is unique to your order and can only be submitted once.
+                                Use the button below to access your form. This secure link is unique to your order.
                             </p>
                             
                             <!-- CTA Button -->
@@ -107,7 +119,7 @@ class EmailSender:
                             </p>
                             
                             <p style="margin: 25px 0 0 0; color: #4b5563; font-size: 14px; line-height: 1.7; background: #fef3c7; padding: 15px; border-radius: 8px; border-left: 4px solid #f59e0b;">
-                                Please review your details carefully before submitting, because changes cannot be made after submission.
+                                <strong>Please take your time!</strong> You can access and update the form at your convenience, but please note that <strong>once it is submitted, no further changes can be made</strong>.
                             </p>
                             
                             <p style="margin: 25px 0 0 0; color: #6b7280; font-size: 14px; line-height: 1.7;">
@@ -139,14 +151,21 @@ class EmailSender:
 
             text_content = f"""Hi{f' {customer_name}' if customer_name else ''},
 
-Thank you for your order. Your keepsake storybook is almost ready — we just need a few details from you.
+Thank you so much for your order! Your keepsake storybook is almost ready to be created.
 
-Use the link below to complete your personalization. This secure link is unique to your order and can only be submitted once.
+We know you might need a little time to gather your favorite memories, so we're sending this link for you to access whenever you're ready. To complete your personalization, it will be helpful to have the following ready:
+- Your name and your partner's name
+- Your wedding date
+- A sweet voice note (audio file)
+- A lovely picture of you two to be printed on the greeting card
+- A secure password and a hint to lock your digital storybook
+
+Use the link below to access your form. This secure link is unique to your order.
 
 Personalize My Storybook:
 {personalization_url}
 
-Please review your details carefully before submitting, because changes cannot be made after submission.
+Please take your time! You can access and update the form at your convenience, but please note that once it is submitted, no further changes can be made.
 
 If you need help, contact us at {SUPPORT_EMAIL}.
 

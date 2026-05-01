@@ -26,9 +26,7 @@ export default function PersonalizationSuccess() {
       const data = await res.json();
 
       if (data.status === 'ready') {
-        setStatus('redirecting');
-        const dest = data.redirect_url || `/personalize/${data.session_token}`;
-        setTimeout(() => navigate(dest), 400);
+        setStatus('check_email');
         return true;
       }
       if (data.status === 'submitted' || data.status === 'completed') {
@@ -130,9 +128,15 @@ export default function PersonalizationSuccess() {
           <>
             <Mail className="w-10 h-10 text-purple-500 mx-auto" />
             <div>
-              <h1 className="text-2xl font-bold text-gray-900 mb-2">Check your email!</h1>
-              <p className="text-gray-500 text-sm mb-2">
-                We've emailed you a personalization link. Click it to fill in the details for your storybook.
+              <h1 className="text-2xl font-bold text-gray-900 mb-4">Congratulations on your purchase! 🎉</h1>
+              <p className="text-gray-600 text-sm mb-4">
+                We’ve emailed you a secure link to personalize your keepsake book.
+              </p>
+              <p className="text-gray-600 text-sm mb-4 leading-relaxed">
+                You may want a little time to gather everything you’d like to include, such as your message, photos, or voice note. So instead of rushing you now, we’ve sent the link to your email so you can complete it whenever it’s convenient.
+              </p>
+              <p className="text-purple-600 font-medium text-sm mb-6">
+                Check your inbox to continue.
               </p>
               <p className="text-xs text-gray-400">
                 Didn't get it? Check your spam folder, or contact support.
