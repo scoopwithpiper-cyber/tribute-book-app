@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Loader2, CheckCircle, Mail, AlertCircle, BookOpen } from 'lucide-react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
@@ -9,7 +9,7 @@ const LATE_THRESHOLD = 15;      // After 30s show "almost there" messaging
 
 export default function PersonalizationSuccess() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+
   const checkoutId = searchParams.get('checkout_id');
 
   const [pollCount, setPollCount] = useState(0);
@@ -43,7 +43,7 @@ export default function PersonalizationSuccess() {
     } catch {
       return false;
     }
-  }, [checkoutId, navigate]);
+  }, [checkoutId]);
 
   useEffect(() => {
     if (!checkoutId) {
