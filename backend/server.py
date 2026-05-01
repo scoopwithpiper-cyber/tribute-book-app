@@ -2763,7 +2763,7 @@ async def upload_greeting_card_image(template_id: str, file: UploadFile = File(.
         except Exception:
             logger.info("Local file write skipped (read-only filesystem)")
 
-        image_url = f"/api/uploads/greeting_card_bases/{filename}"
+        image_url = f"/api/uploads/greeting_card_bases/{filename}?t={int(datetime.now().timestamp())}"
 
         # Update template
         await db.templates.update_one(
@@ -2777,7 +2777,7 @@ async def upload_greeting_card_image(template_id: str, file: UploadFile = File(.
 
         return {
             "success": True,
-            "image_url": f"/api/uploads/greeting_card_bases/{filename}",
+            "image_url": image_url,
             "filename": filename
         }
 
