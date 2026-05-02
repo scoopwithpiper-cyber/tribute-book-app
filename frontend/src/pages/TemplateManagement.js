@@ -1716,13 +1716,31 @@ function GreetingCardFieldEditor({ fields, onChange }) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [newField, setNewField] = useState({ field_key: '', label: '', type: 'text' });
 
-  // Initialize with default fields if empty
+  // Initialize with default fields if missing any core ones
   useEffect(() => {
-    if (!fields || fields.length === 0) {
-      onChange([
-        { field_key: 'greeting_note', label: 'Personal Message', type: 'textarea', placeholder: 'Enter your message...', help_text: 'This will be printed on your greeting card', required: false, show_on_form: true },
-        { field_key: 'password_hint', label: 'Password Hint', type: 'text', placeholder: 'e.g. My birth year', help_text: 'Helps recipient unlock the storybook', required: false, show_on_form: true }
-      ]);
+    const currentKeys = fields?.map(f => f.field_key) || [];
+    let newFields = [...(fields || [])];
+    let updated = false;
+
+    if (!currentKeys.includes('greeting_note')) {
+      newFields.push({ field_key: 'greeting_note', label: 'Personal Message', type: 'textarea', placeholder: 'Enter your message...', help_text: 'This will be printed on your greeting card', required: false, show_on_form: true });
+      updated = true;
+    }
+    if (!currentKeys.includes('sender')) {
+      newFields.push({ field_key: 'sender', label: 'Sender Name', type: 'text', placeholder: 'e.g. John', help_text: 'Who is this from?', required: false, show_on_form: true });
+      updated = true;
+    }
+    if (!currentKeys.includes('password_hint')) {
+      newFields.push({ field_key: 'password_hint', label: 'Password Hint', type: 'text', placeholder: 'e.g. My birth year', help_text: 'Helps recipient unlock the storybook', required: false, show_on_form: true });
+      updated = true;
+    }
+    if (!currentKeys.includes('image')) {
+      newFields.push({ field_key: 'image', label: 'Greeting Card Image', type: 'image', placeholder: '', help_text: 'A photo to be printed on the card', required: false, show_on_form: true });
+      updated = true;
+    }
+
+    if (updated) {
+      onChange(newFields);
     }
   }, [fields, onChange]);
 
@@ -1732,41 +1750,12 @@ function GreetingCardFieldEditor({ fields, onChange }) {
     onChange(newFields);
   };
 
-  const deleteField = (index) => {
-    const newFields = fields.filter((_, i) => i !== index);
-    onChange(newFields);
-  };
-
   const moveField = (index, direction) => {
     const target = index + direction;
     if (target < 0 || target >= fields.length) return;
     const newFields = [...fields];
     [newFields[index], newFields[target]] = [newFields[target], newFields[index]];
     onChange(newFields);
-  };
-
-  const addField = () => {
-    if (!newField.field_key.trim() || !newField.label.trim()) {
-      toast.error('Field key and label are required');
-      return;
-    }
-    const key = newField.field_key.trim().toLowerCase().replace(/\s+/g, '_');
-    if (fields.some(f => f.field_key === key)) {
-      toast.error(`Field key "${key}" already exists`);
-      return;
-    }
-    onChange([...fields, {
-      field_key: key,
-      label: newField.label.trim(),
-      type: newField.type,
-      placeholder: '',
-      help_text: '',
-      required: false,
-      show_on_form: true
-    }]);
-    setNewField({ field_key: '', label: '', type: 'text' });
-    setShowAddForm(false);
-    toast.success('Field added');
   };
 
   if (!fields || fields.length === 0) return null;
@@ -1804,13 +1793,6 @@ function GreetingCardFieldEditor({ fields, onChange }) {
                 />
                 <span className="text-sm text-gray-700">Show on form</span>
               </label>
-              <button
-                onClick={() => deleteField(idx)}
-                className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                title="Delete field"
-              >
-                <Trash2 size={14} />
-              </button>
             </div>
           </div>
 
@@ -1833,6 +1815,8 @@ function GreetingCardFieldEditor({ fields, onChange }) {
               >
                 <option value="text">Text Input</option>
                 <option value="textarea">Textarea</option>
+                <option value="image">Image Upload</option>
+                <option value="audio">Audio Upload</option>
               </select>
             </div>
             <div>
@@ -1867,62 +1851,6 @@ function GreetingCardFieldEditor({ fields, onChange }) {
           </div>
         </div>
       ))}
-
-      {/* Add field form */}
-      {showAddForm ? (
-        <div className="border-2 border-dashed border-purple-300 rounded-lg p-4 bg-purple-50">
-          <h4 className="text-sm font-medium text-purple-800 mb-3">Add New Greeting Card Field</h4>
-          <div className="grid grid-cols-3 gap-3 mb-3">
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Field Key</label>
-              <input
-                type="text"
-                value={newField.field_key}
-                onChange={(e) => setNewField(p => ({ ...p, field_key: e.target.value }))}
-                placeholder="e.g. recipient_name"
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Label</label>
-              <input
-                type="text"
-                value={newField.label}
-                onChange={(e) => setNewField(p => ({ ...p, label: e.target.value }))}
-                placeholder="e.g. Recipient Name"
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Type</label>
-              <select
-                value={newField.type}
-                onChange={(e) => setNewField(p => ({ ...p, type: e.target.value }))}
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-purple-500 outline-none"
-              >
-                <option value="text">Text Input</option>
-                <option value="textarea">Textarea</option>
-              </select>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button onClick={addField} className="px-4 py-1.5 bg-purple-600 text-white text-sm rounded-lg hover:bg-purple-700 transition-colors">
-              Add
-            </button>
-            <button onClick={() => setShowAddForm(false)} className="px-4 py-1.5 bg-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-300 transition-colors">
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="w-full p-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-purple-400 hover:text-purple-600 hover:bg-purple-50 transition-colors flex items-center justify-center gap-2"
-        >
-          <Plus size={16} />
-          Add Greeting Card Field
-        </button>
-      )}
     </div>
   );
 }

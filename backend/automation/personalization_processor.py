@@ -1427,24 +1427,31 @@ class PersonalizationProcessor:
         return f"/api/uploads/greeting_cards/{output_filename}"
 
     def _draw_wrapped_text(self, draw, text, x, y, max_width, max_height, font, color, alignment="left"):
-        """Draw text with word wrapping within a bounding box using Pillow."""
-        words = text.split()
+        """Draw text with word wrapping within a bounding box using Pillow, preserving explicit newlines."""
+        paragraphs = text.split('\n')
         lines = []
-        current_line = ""
 
-        for word in words:
-            test_line = f"{current_line} {word}".strip()
-            bbox = draw.textbbox((0, 0), test_line, font=font)
-            text_width = bbox[2] - bbox[0]
-            if text_width <= max_width:
-                current_line = test_line
-            else:
-                if current_line:
-                    lines.append(current_line)
-                current_line = word
+        for paragraph in paragraphs:
+            if not paragraph.strip():
+                lines.append("") # Keep empty lines for spacing
+                continue
+                
+            words = paragraph.split()
+            current_line = ""
 
-        if current_line:
-            lines.append(current_line)
+            for word in words:
+                test_line = f"{current_line} {word}".strip() if current_line else word
+                bbox = draw.textbbox((0, 0), test_line, font=font)
+                text_width = bbox[2] - bbox[0]
+                if text_width <= max_width:
+                    current_line = test_line
+                else:
+                    if current_line:
+                        lines.append(current_line)
+                    current_line = word
+
+            if current_line:
+                lines.append(current_line)
 
         # Draw each line
         line_y = y
