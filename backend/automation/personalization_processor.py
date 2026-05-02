@@ -1489,13 +1489,19 @@ class PersonalizationProcessor:
             
             allowed = block.get("allowed_fields", [])
             logger.info(f"[GC_IMAGE] allowed_fields: {allowed}")
-            if not allowed:
-                logger.warning("[GC_IMAGE] No allowed_fields set on image block — skipping")
-                return
-            field_key = allowed[0]
+            
+            field_key = allowed[0] if allowed else "image"
             logger.info(f"[GC_IMAGE] Using field_key: '{field_key}'")
             
             img_value = personalization_data.get(field_key, "")
+            
+            # Fallback for old templates that used different keys (like 'couple_image') 
+            # while the form now forces the 'image' key
+            if not img_value and field_key != "image" and "image" in personalization_data:
+                logger.info(f"[GC_IMAGE] No value for '{field_key}', falling back to 'image' key")
+                field_key = "image"
+                img_value = personalization_data.get("image", "")
+                
             logger.info(f"[GC_IMAGE] img_value for key '{field_key}': {img_value} (type={type(img_value).__name__})")
             if not img_value:
                 logger.warning(f"[GC_IMAGE] No value found for field_key '{field_key}' — skipping")
