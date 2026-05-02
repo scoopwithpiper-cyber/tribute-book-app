@@ -1333,12 +1333,17 @@ class PersonalizationProcessor:
         #   block.x = canvas_x / (780 / img.naturalWidth) = canvas_x * img.naturalWidth / 780
         # So block.x is already in image-pixel coordinates. No scaling needed.
 
+        logger.info(f"[GC] Total blocks to render: {len(gc_blocks)}")
+        logger.info(f"[GC] Block types: {[b.get('type','text') for b in gc_blocks]}")
+        logger.info(f"[GC] Personalization data: {personalization_data}")
+
         for block in gc_blocks:
             block_type = block.get("type", "text")
             bx = int(float(block.get("x", 0)))
             by = int(float(block.get("y", 0)))
             bw = int(float(block.get("width", 200)))
             bh = int(float(block.get("height", 50)))
+            logger.info(f"[GC] Processing block type='{block_type}' at ({bx},{by}) size=({bw}x{bh})")
 
             if block_type == "qr_code":
                 # Generate QR Code pointing to the storybook
@@ -1478,21 +1483,34 @@ class PersonalizationProcessor:
         """Render an image block onto the greeting card using Pillow."""
         from PIL import Image as PILImage
         try:
+            logger.info(f"[GC_IMAGE] Starting image block render. Block: {block}")
+            logger.info(f"[GC_IMAGE] Personalization data keys: {list(personalization_data.keys())}")
+            logger.info(f"[GC_IMAGE] Full personalization data: {personalization_data}")
+            
             allowed = block.get("allowed_fields", [])
+            logger.info(f"[GC_IMAGE] allowed_fields: {allowed}")
             if not allowed:
+                logger.warning("[GC_IMAGE] No allowed_fields set on image block — skipping")
                 return
             field_key = allowed[0]
+            logger.info(f"[GC_IMAGE] Using field_key: '{field_key}'")
+            
             img_value = personalization_data.get(field_key, "")
+            logger.info(f"[GC_IMAGE] img_value for key '{field_key}': {img_value} (type={type(img_value).__name__})")
             if not img_value:
+                logger.warning(f"[GC_IMAGE] No value found for field_key '{field_key}' — skipping")
                 return
             
             # Personalization form uploads save image data as a dictionary
             if isinstance(img_value, dict):
                 img_url = img_value.get("url", "")
+                logger.info(f"[GC_IMAGE] Extracted URL from dict: '{img_url}'")
             else:
                 img_url = str(img_value)
+                logger.info(f"[GC_IMAGE] Using string value as URL: '{img_url}'")
                 
             if not img_url:
+                logger.warning("[GC_IMAGE] img_url is empty after extraction — skipping")
                 return
 
             img_data = None
@@ -1506,10 +1524,14 @@ class PersonalizationProcessor:
                     storage_key = f"sessions/{rel_path}"
                 else:
                     storage_key = clean_img_url.replace("/api/uploads/", "", 1).lstrip("/")
-                    
+                
+                logger.info(f"[GC_IMAGE] Trying object storage with key: '{storage_key}'")
                 blob = storage.get_bytes(storage_key)
                 if blob:
                     img_data = blob
+                    logger.info(f"[GC_IMAGE] ✓ Got {len(blob)} bytes from object storage")
+                else:
+                    logger.warning(f"[GC_IMAGE] ✗ Object storage returned None for key '{storage_key}'")
 
             # 2. Try Local Filesystem
             if not img_data and img_url.startswith("/api/"):
@@ -1523,25 +1545,32 @@ class PersonalizationProcessor:
                     rel_path = clean_img_url.replace("/api/", "", 1).lstrip("/")
                     backend_root = Path(__file__).parent.parent
                     local_path = backend_root / rel_path
-                    
+                
+                logger.info(f"[GC_IMAGE] Trying local filesystem: '{local_path}' exists={local_path.exists()}")
                 if local_path.exists():
                     img_data = local_path.read_bytes()
+                    logger.info(f"[GC_IMAGE] ✓ Got {len(img_data)} bytes from local file")
             
             # 3. Try Absolute HTTP URL
             if not img_data and img_url.startswith("http"):
                 import urllib.request
+                logger.info(f"[GC_IMAGE] Trying HTTP fetch: '{img_url}'")
                 try:
                     req = urllib.request.Request(img_url, headers={'User-Agent': 'Mozilla/5.0'})
                     img_data = urllib.request.urlopen(req).read()
+                    logger.info(f"[GC_IMAGE] ✓ Got {len(img_data)} bytes from HTTP")
                 except Exception as e:
-                    logger.warning(f"Failed to fetch image URL: {e}")
+                    logger.warning(f"[GC_IMAGE] ✗ HTTP fetch failed: {e}")
             
             if img_data:
                 overlay = PILImage.open(io.BytesIO(img_data)).convert("RGB")
                 overlay = overlay.resize((bw, bh), PILImage.LANCZOS)
                 base_img.paste(overlay, (bx, by))
+                logger.info(f"[GC_IMAGE] ✓ Image pasted at ({bx},{by}) size ({bw}x{bh})")
+            else:
+                logger.error(f"[GC_IMAGE] ✗ FAILED to load image data from any source for URL: '{img_url}'")
         except Exception as e:
-            logger.warning(f"Could not render image block for greeting card: {e}")
+            logger.error(f"[GC_IMAGE] Exception in _render_gc_image_block: {e}", exc_info=True)
 
     async def _cleanup_pdf(self, pdf_path: str):
         """Delete personalized PDF to save storage"""
