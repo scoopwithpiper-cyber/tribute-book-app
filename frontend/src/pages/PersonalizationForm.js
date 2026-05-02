@@ -847,6 +847,14 @@ function PersonalizationForm() {
                         disabled={isLocked}
                         uploading={uploadingField === field.field_key}
                         onChange={(value) => handleInputChange(field.field_key, value)}
+                        onUpload={(file) => {
+                          if (field.type === 'audio') {
+                            handleAudioUpload(field.field_key, file);
+                          } else {
+                            handleImageUpload(field.field_key, file);
+                          }
+                        }}
+                        onRemoveImage={() => handleRemoveImage(field.field_key)}
                         token={token}
                       />
                     ))}
