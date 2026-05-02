@@ -443,6 +443,30 @@ function PersonalizationForm() {
     });
   };
   
+  // Download greeting card forcefully
+  const handleDownloadCard = async (e) => {
+    e.preventDefault();
+    try {
+      const url = `${API_URL}${session.greeting_card_url}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Failed to fetch image');
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = blobUrl;
+      a.download = `greeting-card-${session.order_id || 'download'}.png`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(blobUrl);
+      document.body.removeChild(a);
+    } catch (err) {
+      console.error('Download failed:', err);
+      // Fallback: just open the image in a new tab
+      window.open(`${API_URL}${session.greeting_card_url}`, '_blank');
+    }
+  };
+  
   // Validate form
   const validateForm = () => {
     const errors = {};
@@ -681,14 +705,13 @@ function PersonalizationForm() {
                   </div>
                   <h3 className="text-xl font-bold text-blue-900 mb-1">Your greeting card is ready!</h3>
                   <p className="text-blue-700 text-sm mb-4">Download and share your personalized greeting card.</p>
-                  <a 
-                    href={`${API_URL}${session.greeting_card_url}`}
-                    download="greeting-card.png"
+                  <button 
+                    onClick={handleDownloadCard}
                     className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors"
                   >
                     <DownloadCloud className="w-5 h-5" />
                     Download Greeting Card (PNG)
-                  </a>
+                  </button>
                 </div>
               )}
               

@@ -1486,29 +1486,52 @@ class PersonalizationProcessor:
             if not img_value:
                 return
             
+            # Personalization form uploads save image data as a dictionary
+            if isinstance(img_value, dict):
+                img_url = img_value.get("url", "")
+            else:
+                img_url = str(img_value)
+                
+            if not img_url:
+                return
+
             img_data = None
             # 1. Try Object Storage first if it's an uploaded file
-            if img_value.startswith("/api/uploads/"):
-                clean_img_value = img_value.split("?")[0]
-                storage_key = clean_img_value.replace("/api/uploads/", "", 1).lstrip("/")
+            if img_url.startswith("/api/uploads/") or img_url.startswith("/api/personalization/uploads/"):
+                clean_img_url = img_url.split("?")[0]
+                
+                # Check for personalization uploads which map to the 'sessions' folder in object storage
+                if clean_img_url.startswith("/api/personalization/uploads/"):
+                    rel_path = clean_img_url.replace("/api/personalization/uploads/", "", 1).lstrip("/")
+                    storage_key = f"sessions/{rel_path}"
+                else:
+                    storage_key = clean_img_url.replace("/api/uploads/", "", 1).lstrip("/")
+                    
                 blob = storage.get_bytes(storage_key)
                 if blob:
                     img_data = blob
 
             # 2. Try Local Filesystem
-            if not img_data and img_value.startswith("/api/"):
-                clean_img_value = img_value.split("?")[0]
-                relative_path = clean_img_value.replace("/api/", "", 1).lstrip("/")
-                backend_root = Path(__file__).parent.parent
-                local_path = backend_root / relative_path
+            if not img_data and img_url.startswith("/api/"):
+                clean_img_url = img_url.split("?")[0]
+                
+                if clean_img_url.startswith("/api/personalization/uploads/"):
+                    rel_path = clean_img_url.replace("/api/personalization/uploads/", "", 1).lstrip("/")
+                    backend_root = Path(__file__).parent.parent
+                    local_path = backend_root / "uploads" / "sessions" / rel_path
+                else:
+                    rel_path = clean_img_url.replace("/api/", "", 1).lstrip("/")
+                    backend_root = Path(__file__).parent.parent
+                    local_path = backend_root / rel_path
+                    
                 if local_path.exists():
                     img_data = local_path.read_bytes()
             
             # 3. Try Absolute HTTP URL
-            if not img_data and img_value.startswith("http"):
+            if not img_data and img_url.startswith("http"):
                 import urllib.request
                 try:
-                    req = urllib.request.Request(img_value, headers={'User-Agent': 'Mozilla/5.0'})
+                    req = urllib.request.Request(img_url, headers={'User-Agent': 'Mozilla/5.0'})
                     img_data = urllib.request.urlopen(req).read()
                 except Exception as e:
                     logger.warning(f"Failed to fetch image URL: {e}")
