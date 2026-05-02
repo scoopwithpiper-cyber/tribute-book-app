@@ -2339,6 +2339,27 @@ async def delete_storybook(storybook_id: str):
             elif filename.endswith(".jpg"):
                 storage.delete(storage.build_key("spreads", storybook_id, filename[:-4] + ".webp"))
 
+    # Find associated personalization session and delete it along with the greeting card
+    session = await db.personalization_sessions.find_one({"storybook_id": storybook_id})
+    gc_url = None
+    if session:
+        gc_url = session.get("greeting_card_url")
+        # Delete session so the admin dashboard doesn't have hanging sessions pointing to deleted storybooks
+        await db.personalization_sessions.delete_one({"_id": session["_id"]})
+    
+    if not gc_url:
+        gc_url = storybook.get("greetingCardUrl")
+        
+    if gc_url:
+        gc_filename = gc_url.rstrip("/").split("/")[-1]
+        if gc_filename:
+            gc_path = GREETING_CARDS_DIR / gc_filename
+            if gc_path.exists():
+                try:
+                    gc_path.unlink()
+                except Exception as e:
+                    logger.error(f"Failed to delete local greeting card file {gc_filename}: {e}")
+
     await db.storybooks.delete_one({"id": storybook_id})
     
     return {"message": "Storybook deleted"}

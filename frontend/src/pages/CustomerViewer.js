@@ -844,7 +844,7 @@ const CustomerViewer = () => {
                   This storybook is password protected
                 </label>
                 <Input
-                  type="password"
+                  type="text"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyPress={(e) => e.key === 'Enter' && handlePasswordSubmit()}
