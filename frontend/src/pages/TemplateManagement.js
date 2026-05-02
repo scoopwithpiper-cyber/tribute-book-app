@@ -1713,8 +1713,6 @@ function GreetingCardEditor({ templateId, config, onChangeConfig, fields, onChan
 }
 
 function GreetingCardFieldEditor({ fields, onChange }) {
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [newField, setNewField] = useState({ field_key: '', label: '', type: 'text' });
 
   // Initialize with default fields if missing any core ones
   useEffect(() => {
