@@ -944,10 +944,7 @@ const CustomerViewer = () => {
             </button>
             <div className="flex flex-col items-start text-magical-ink min-w-0">
               <span className="text-xs sm:text-sm font-serif font-bold truncate w-full leading-tight" style={{ textShadow: '0 1px 2px rgba(255,255,255,0.3)' }}>
-                {storybook.settings?.voiceNoteLabel || 'Voice Note'}
-              </span>
-              <span className="text-[10px] sm:text-xs font-sans opacity-70 uppercase tracking-wider font-semibold leading-tight">
-                {voicePlaying ? 'Playing...' : 'Tap to listen'}
+                {voicePlaying ? 'Playing...' : 'Tap to play'}
               </span>
             </div>
             <audio
@@ -984,7 +981,7 @@ const CustomerViewer = () => {
           {voicePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
         </button>
         <span className="text-xs text-white/90 hidden sm:inline">
-          {storybook.settings?.voiceNoteLabel || 'Voice note'}
+          Tap to play
         </span>
         <audio
           ref={voiceAudioRef}

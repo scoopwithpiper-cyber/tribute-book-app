@@ -199,6 +199,17 @@ export default function PersonalizationOrders() {
                         View Storybook
                       </a>
                     )}
+                    {session.greeting_card_url && (
+                      <a
+                        href={`${API_URL}${session.greeting_card_url}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 transition"
+                        data-testid={`view-greeting-card-${session.session_token}`}
+                      >
+                        View Greeting Card
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>

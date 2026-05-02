@@ -119,6 +119,17 @@ class PersonalizationProcessor:
                 greeting_card_url=greeting_card_url
             )
             
+            if greeting_card_url and flipbook_data.get("storybookId"):
+                try:
+                    from .database import get_database
+                    db = await get_database()
+                    await db.storybooks.update_one(
+                        {"id": flipbook_data["storybookId"]},
+                        {"$set": {"greetingCardUrl": greeting_card_url}}
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to attach greeting card to storybook: {e}")
+            
             # Step 5: Skip delivery email - link is shown on success page instead
             # await self._send_delivery_email(session, flipbook_data)
             logger.info("Delivery email skipped - link shown on success page")

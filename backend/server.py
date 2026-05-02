@@ -189,7 +189,7 @@ class Storybook(BaseModel):
     expiresAt: Optional[str] = None
     viewCount: int = 0
     settings: StorybookSettings = Field(default_factory=StorybookSettings)
-
+    greetingCardUrl: Optional[str] = None
 class StorybookCreate(BaseModel):
     title: str
     subtitle: str = ""

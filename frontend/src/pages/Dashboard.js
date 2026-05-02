@@ -476,6 +476,15 @@ const StorybookCard = ({ storybook, onDelete, onShare, onEdit }) => {
               <Share2 className="w-4 h-4 mr-2" />
               Share
             </DropdownMenuItem>
+            {storybook.greetingCardUrl && (
+              <DropdownMenuItem onClick={(e) => { 
+                e.stopPropagation(); 
+                window.open(getImageUrl(storybook.greetingCardUrl), '_blank');
+              }} data-testid={`greeting-card-${storybook.id}`}>
+                <Eye className="w-4 h-4 mr-2" />
+                View Greeting Card
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onDelete(storybook.id); }} className="text-red-600" data-testid={`delete-${storybook.id}`}>
               <Trash2 className="w-4 h-4 mr-2" />
               Delete

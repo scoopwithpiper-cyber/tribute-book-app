@@ -210,7 +210,7 @@ function PersonalizationForm() {
       setCropImageSrc(reader.result);
       setCropFieldKey(fieldKey);
       setCropModalOpen(true);
-      // Initialize crop to center with 4:3 aspect ratio
+      // Initialize crop to center with 1:1 aspect ratio
       setCrop(null);
       setCompletedCrop(null);
     };
@@ -222,7 +222,7 @@ function PersonalizationForm() {
     cropImageRef.current = e.currentTarget;
     const { width, height } = e.currentTarget;
     
-    // Calculate initial crop area (centered, 4:3 aspect ratio)
+    // Calculate initial crop area (centered, 1:1 aspect ratio)
     const aspectRatio = IMAGE_ASPECT_RATIO;
     let cropWidth, cropHeight;
     
@@ -624,7 +624,8 @@ function PersonalizationForm() {
   const hasNoFields = fieldDefinitions.length === 0;
   
   // Separate user fields and system fields
-  const userFields = fieldDefinitions.filter(f => !f.is_system_field);
+  const allFields = [...fieldDefinitions, ...(session?.greeting_card_fields || [])];
+  const userFields = allFields.filter(f => !f.is_system_field);
   const systemFields = fieldDefinitions.filter(f => f.is_system_field);
   
   // Get submitted password for success display
@@ -930,7 +931,7 @@ function PersonalizationForm() {
             <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 bg-gray-50">
               <div className="flex items-center gap-2">
                 <Crop className="w-5 h-5 text-purple-600" />
-                <h3 className="font-semibold text-gray-900">Crop Image (4:3)</h3>
+                <h3 className="font-semibold text-gray-900">Crop Image (1:1)</h3>
               </div>
               <button
                 onClick={handleCropCancel}
@@ -963,7 +964,7 @@ function PersonalizationForm() {
             <div className="px-5 py-2 bg-purple-50 border-t border-purple-100">
               <p className="text-xs text-purple-700 flex items-center gap-1">
                 <ImageIcon size={12} />
-                Drag to position the crop area. Image will be cropped to 4:3 aspect ratio for optimal display.
+                Drag to position the crop area. Image will be cropped to 1:1 aspect ratio for optimal display.
               </p>
             </div>
             
@@ -1007,7 +1008,7 @@ function FieldInput({
 }) {
   const fileInputRef = useRef(null);
   const audioRef = useRef(null);
-  const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(true); // Password visible by default as requested
   const [isPlaying, setIsPlaying] = useState(false);
   
   const baseInputClass = `w-full px-4 py-3 border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 ${
@@ -1024,23 +1025,15 @@ function FieldInput({
         </label>
         <div className="relative">
           <input
-            type={showPassword ? 'text' : 'password'}
+            type="text"
             value={value || ''}
             onChange={(e) => onChange(e.target.value)}
             disabled={disabled}
             placeholder={field.placeholder}
             maxLength={field.max_length}
-            className={`${baseInputClass} pr-12`}
+            className={`${baseInputClass}`}
             data-testid={`field-${field.field_key}`}
           />
-          <button
-            type="button"
-            onClick={() => setShowPassword(!showPassword)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-            tabIndex={-1}
-          >
-            {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-          </button>
         </div>
         {field.help_text && !error && (
           <p className="text-xs text-gray-400 mt-1">{field.help_text}</p>
