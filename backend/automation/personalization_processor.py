@@ -1393,7 +1393,11 @@ class PersonalizationProcessor:
                         pil_font = ImageFont.truetype("arial.ttf", font_size)
                 except Exception:
                     try:
-                        pil_font = ImageFont.load_default()
+                        fallback_path = backend_root / "assets" / "fonts" / "NotoSans-Regular.ttf"
+                        if fallback_path.exists():
+                            pil_font = ImageFont.truetype(str(fallback_path), font_size)
+                        else:
+                            pil_font = ImageFont.load_default()
                     except Exception:
                         pil_font = ImageFont.load_default()
 
@@ -1456,8 +1460,9 @@ class PersonalizationProcessor:
             else:
                 line_x = x
 
-            if line_y + line_height > y + max_height:
-                break  # Don't overflow the bounding box
+            # Allow vertical overflow to prevent cutting off custom notes
+            # if line_y + line_height > y + max_height:
+            #     break  # Don't overflow the bounding box
 
             draw.text((line_x, line_y), line, font=font, fill=color)
             line_y += line_height + 4  # 4px line gap
@@ -1475,13 +1480,31 @@ class PersonalizationProcessor:
                 return
             
             img_data = None
-            if img_value.startswith("/api/"):
-                local_path = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) / img_value.lstrip("/").replace("/api/", "", 1)
+            # 1. Try Object Storage first if it's an uploaded file
+            if img_value.startswith("/api/uploads/"):
+                clean_img_value = img_value.split("?")[0]
+                storage_key = clean_img_value.replace("/api/uploads/", "", 1).lstrip("/")
+                blob = storage.get_bytes(storage_key)
+                if blob:
+                    img_data = blob
+
+            # 2. Try Local Filesystem
+            if not img_data and img_value.startswith("/api/"):
+                clean_img_value = img_value.split("?")[0]
+                relative_path = clean_img_value.replace("/api/", "", 1).lstrip("/")
+                backend_root = Path(__file__).parent.parent
+                local_path = backend_root / relative_path
                 if local_path.exists():
                     img_data = local_path.read_bytes()
+            
+            # 3. Try Absolute HTTP URL
             if not img_data and img_value.startswith("http"):
                 import urllib.request
-                img_data = urllib.request.urlopen(img_value).read()
+                try:
+                    req = urllib.request.Request(img_value, headers={'User-Agent': 'Mozilla/5.0'})
+                    img_data = urllib.request.urlopen(req).read()
+                except Exception as e:
+                    logger.warning(f"Failed to fetch image URL: {e}")
             
             if img_data:
                 overlay = PILImage.open(io.BytesIO(img_data)).convert("RGB")
