@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { 
   Loader2, CheckCircle, AlertCircle, Upload, X, Image as ImageIcon,
   Lock, Send, BookOpen, Eye, EyeOff, ExternalLink, Copy, Key, Crop, Play, Pause, DownloadCloud, Gift
@@ -23,7 +23,6 @@ const IMAGE_ASPECT_RATIO = 1 / 1;
 
 function PersonalizationForm() {
   const { token } = useParams();
-  const navigate = useNavigate();
   
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
