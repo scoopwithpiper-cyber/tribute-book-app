@@ -271,29 +271,33 @@
                 </div>
             </div>
         </section>
-        <!-- INSTRUCTION BOX + POLAR CHECKOUT -->
-        <section class="py-10 reveal" id="checkout-section">
-            <!-- Instruction Box -->
-            <div class="max-w-lg mx-auto mb-8">
-                <div class="bg-white border border-cream-dark rounded-2xl p-6 shadow-card">
-                    <h4 class="font-serif text-lg font-medium text-charcoal mb-3 flex items-center gap-2"><svg class="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> Before you checkout</h4>
-                    <p class="text-charcoal-light text-sm leading-relaxed" id="instruction-text">Complete the form below to create your personalized keepsake. After payment, you will receive your private link and printable QR card instantly via email.</p>
+    </main>
+
+    <!-- INSTRUCTION BOX + POLAR CHECKOUT (FULL WIDTH SECTION) -->
+    <section class="py-12 md:py-16 bg-cream/40 border-y border-cream-dark reveal" id="checkout-section">
+        <!-- Instruction Box -->
+        <div class="max-w-lg mx-auto mb-8 px-5">
+            <div class="bg-white border border-cream-dark rounded-2xl p-6 shadow-card">
+                <h4 class="font-serif text-lg font-medium text-charcoal mb-3 flex items-center gap-2"><svg class="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> Before you checkout</h4>
+                <p class="text-charcoal-light text-sm leading-relaxed" id="instruction-text">Complete the form below to create your personalized keepsake. After payment, you will receive your private link and printable QR card instantly via email.</p>
+            </div>
+        </div>
+        <!-- Polar Embedded Checkout -->
+        <div class="max-w-lg mx-auto md:px-5 w-full">
+            <div class="bg-white md:border border-y border-cream-dark md:rounded-2xl p-0 md:p-2 shadow-none md:shadow-soft polar-embed-wrapper" id="polar-checkout-container">
+                <!-- Wife (husband gifting wife) -->
+                <div data-for="wife" class="show w-full">
+                    <iframe src="https://buy.polar.sh/polar_cl_Ob2MEwUQKkheQfh6FFPH5dkWKBojWvbaKS6wy1UaY9T?theme=dark" class="w-full min-h-[600px] border-0 md:rounded-xl" title="Polar Checkout"></iframe>
+                </div>
+                <!-- Husband (wife gifting husband) -->
+                <div data-for="husband" class="w-full">
+                    <iframe src="https://buy.polar.sh/polar_cl_ijRW6aiRUI7A7HzuZwJqgHRRnIvEd8b3T7x9G1eau71?theme=dark" class="w-full min-h-[600px] border-0 md:rounded-xl" title="Polar Checkout"></iframe>
                 </div>
             </div>
-            <!-- Polar Embedded Checkout -->
-            <div class="max-w-lg mx-auto">
-                <div class="bg-white border border-cream-dark rounded-2xl p-2 shadow-soft polar-embed-wrapper" id="polar-checkout-container">
-                    <!-- Wife (husband gifting wife) -->
-                    <div data-for="wife" class="show w-full">
-                        <iframe src="https://buy.polar.sh/polar_cl_Ob2MEwUQKkheQfh6FFPH5dkWKBojWvbaKS6wy1UaY9T?theme=dark" class="w-full min-h-[600px] border-0 rounded-xl" title="Polar Checkout"></iframe>
-                    </div>
-                    <!-- Husband (wife gifting husband) -->
-                    <div data-for="husband" class="w-full">
-                        <iframe src="https://buy.polar.sh/polar_cl_ijRW6aiRUI7A7HzuZwJqgHRRnIvEd8b3T7x9G1eau71?theme=dark" class="w-full min-h-[600px] border-0 rounded-xl" title="Polar Checkout"></iframe>
-                    </div>
-                </div>
-            </div>
-        </section>
+        </div>
+    </section>
+
+    <main class="max-w-3xl mx-auto px-5 pb-32 md:pb-24">
         <!-- FAQ -->
         <section class="py-14 reveal">
             <h3 class="font-serif text-2xl md:text-3xl mb-10 text-charcoal font-medium text-center">Questions?</h3>
